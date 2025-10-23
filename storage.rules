@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function isAdmin() {
+      return isSignedIn() && 
+             firestore.get(/databases/(default)/documents/User/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    match /submissions/{teamId}/{questId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+      allow delete: if isAdmin();
+    }
+    
+    match /profiles/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId;
+      allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+    }
+  }
+}

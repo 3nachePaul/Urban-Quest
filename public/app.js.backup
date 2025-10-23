@@ -1,0 +1,2000 @@
+// Global variables
+let db;
+let storage;
+let currentUser = null;
+let currentUserData = null;
+let currentTeam = null;
+let adminSelectedTeam = null; // For admins viewing other teams
+let unsubscribers = [];
+
+// Initialize Firebase
+document.addEventListener("DOMContentLoaded", event => {
+  const app = firebase.app();
+  db = firebase.firestore();
+  storage = firebase.storage();
+
+  // Handle redirect result (for Safari and browsers that block popups)
+  firebase.auth().getRedirectResult()
+    .then(result => {
+      if (result.user) {
+        console.log("User signed in via redirect:", result.user);
+      }
+    })
+    .catch(error => {
+      console.error("Redirect sign-in error:", error);
+      if (error.code !== 'auth/popup-closed-by-user') {
+        alert("Error signing in: " + error.message);
+      }
+    });
+
+  // Listen for auth state changes
+  firebase.auth().onAuthStateChanged(user => {
+    if (user) {
+      handleUserLogin(user);
+    } else {
+      showLoginScreen();
+    }
+  });
+});
+
+// Authentication
+function googleLogin() {
+  const provider = new firebase.auth.GoogleAuthProvider();
+  
+  // Try popup first, fallback to redirect on Safari/popup blocked
+  firebase.auth().signInWithPopup(provider)
+    .then(result => {
+      console.log("User signed in:", result.user);
+    })
+    .catch(error => {
+      console.error("Popup sign-in failed:", error.code);
+      
+      // If popup was blocked or cancelled, use redirect method instead
+      if (error.code === 'auth/popup-blocked' || 
+          error.code === 'auth/cancelled-popup-request' ||
+          error.code === 'auth/popup-closed-by-user') {
+        console.log("Switching to redirect sign-in...");
+        firebase.auth().signInWithRedirect(provider);
+      } else {
+        alert("Error signing in: " + error.message);
+      }
+    });
+}
+
+function logout() {
+  // Unsubscribe from all listeners
+  unsubscribers.forEach(unsub => unsub());
+  unsubscribers = [];
+  
+  firebase.auth().signOut()
+    .then(() => {
+      console.log("User signed out");
+    })
+    .catch(error => {
+      console.error("Error signing out:", error);
+    });
+}
+
+async function handleUserLogin(user) {
+  try {
+    console.log('Handling user login for:', user.email);
+    
+    // Check if user exists in database
+    const userDoc = await db.collection('User').doc(user.uid).get();
+    
+    if (!userDoc.exists) {
+      console.log('Creating new user document');
+      // Create new user
+      await db.collection('User').doc(user.uid).set({
+        displayName: user.displayName,
+        email: user.email,
+        role: 'student',
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        photoUrl: user.photoURL,
+        team: null
+      });
+    }
+    
+    // Get user data
+    console.log('Fetching user data');
+    const userData = (await db.collection('User').doc(user.uid).get()).data();
+    
+    if (!userData) {
+      throw new Error('User data is null after fetch');
+    }
+    
+    currentUser = user;
+    currentUserData = { id: user.uid, ...userData };
+    
+    console.log('User data loaded:', currentUserData);
+    
+    // Get team data if user has a team
+    if (userData.team) {
+      console.log('User has team, fetching team data');
+      const teamDoc = await db.collection('Team').doc(userData.team.id).get();
+      if (teamDoc.exists) {
+        currentTeam = { id: teamDoc.id, ...teamDoc.data() };
+        console.log('Team data loaded:', currentTeam);
+      } else {
+        console.warn('Team reference exists but team document not found');
+      }
+    } else {
+      console.log('User has no team');
+    }
+    
+    showApp();
+    
+  } catch (error) {
+    console.error("Error handling user login:", error);
+    console.error("Error stack:", error.stack);
+    alert("Error loading user data: " + error.message);
+  }
+}
+
+function showLoginScreen() {
+  document.getElementById('loginScreen').style.display = 'flex';
+  document.getElementById('appContainer').classList.remove('active');
+}
+
+function showApp() {
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('appContainer').classList.add('active');
+  
+  // Update UI with user info
+  document.getElementById('userAvatar').src = currentUser.photoURL || 'https://via.placeholder.com/40';
+  document.getElementById('userName').textContent = currentUser.displayName;
+  
+  // Debug logging
+  console.log('Current User Data:', currentUserData);
+  console.log('User Role:', currentUserData.role);
+  console.log('Is Admin?', currentUserData.role === 'admin');
+  console.log('Current Team:', currentTeam);
+  
+  // Show team info if user has a team OR if user is admin
+  if (currentTeam) {
+    document.getElementById('teamInfo').classList.remove('hidden');
+    document.getElementById('teamName').textContent = currentTeam.name;
+    document.getElementById('teamScore').textContent = currentTeam.score || 0;
+    document.getElementById('hintCount').textContent = currentTeam.hintCount || 0;
+    document.getElementById('teamTabBtn').classList.remove('hidden');
+    document.getElementById('chatTabBtn').classList.remove('hidden');
+    document.getElementById('teamManagementSection').classList.add('hidden');
+  } else if (currentUserData.role === 'admin') {
+    // Admin without team: still show team tabs (they'll see all teams)
+    document.getElementById('teamTabBtn').classList.remove('hidden');
+    document.getElementById('chatTabBtn').classList.remove('hidden');
+    document.getElementById('teamManagementSection').classList.add('hidden');
+  } else {
+    // Regular user with no team: show team management
+    document.getElementById('teamManagementSection').classList.remove('hidden');
+  }
+  
+  // Dynamically create and show admin tab button if user is admin
+  if (currentUserData.role === 'admin') {
+    console.log('Creating admin tab button');
+    
+    // Check if admin button already exists
+    let adminBtn = document.getElementById('adminTabBtn');
+    if (!adminBtn) {
+      // Create admin tab button
+      const navTabs = document.querySelector('.nav-tabs');
+      adminBtn = document.createElement('button');
+      adminBtn.id = 'adminTabBtn';
+      adminBtn.className = 'nav-tab';
+      adminBtn.onclick = () => switchTab('admin');
+      adminBtn.innerHTML = '⚙️ Admin';
+      navTabs.appendChild(adminBtn);
+      console.log('Admin tab button created and added');
+    } else {
+      adminBtn.classList.remove('hidden');
+      console.log('Admin tab button shown');
+    }
+  } else {
+    console.log('User is not admin, no admin tab');
+    // Ensure admin button doesn't exist
+    const adminBtn = document.getElementById('adminTabBtn');
+    if (adminBtn) {
+      adminBtn.remove();
+    }
+  }
+  
+  // Load data
+  loadAnnouncements();
+  loadGeneralQuests();
+  
+  if (currentTeam) {
+    loadTeamQuests();
+    loadMessages();
+  }
+  
+  if (currentUserData.role === 'admin') {
+    loadAdminData();
+    loadAdminTeamSelectors();
+    // Pre-load quest bank and published quests with real-time listeners
+    loadQuestBank();
+    loadPublishedQuests();
+  }
+  
+  // Always start on the General tab
+  switchTab('general');
+}
+
+// Tab switching
+function switchTab(tabName) {
+  // Check if user is trying to access admin tab
+  if (tabName === 'admin' && currentUserData.role !== 'admin') {
+    alert('Access denied: Admin privileges required');
+    return;
+  }
+  
+  // Update active tab button - find the button by checking which one triggers this tab
+  document.querySelectorAll('.nav-tab').forEach(tab => {
+    tab.classList.remove('active');
+    // Mark the button active if it's for this tab
+    const tabText = tab.textContent.toLowerCase();
+    if ((tabName === 'general' && tabText.includes('general')) ||
+        (tabName === 'team' && tabText.includes('team quests')) ||
+        (tabName === 'chat' && tabText.includes('chat')) ||
+        (tabName === 'admin' && tabText.includes('admin'))) {
+      tab.classList.add('active');
+    }
+  });
+  
+  // Update active tab content
+  document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+  document.getElementById(tabName + 'Tab').classList.add('active');
+}
+
+// Admin Sub-tab Switching
+function switchAdminTab(tabName) {
+  // Update active subtab button
+  document.querySelectorAll('.admin-subtab').forEach(tab => {
+    tab.classList.remove('active');
+    const tabText = tab.textContent.toLowerCase();
+    if ((tabName === 'overview' && tabText.includes('overview')) ||
+        (tabName === 'questBank' && tabText.includes('quest bank')) ||
+        (tabName === 'published' && tabText.includes('published')) ||
+        (tabName === 'teams' && tabText.includes('teams')) ||
+        (tabName === 'submissions' && tabText.includes('submissions'))) {
+      tab.classList.add('active');
+    }
+  });
+  
+  // Update active subtab content
+  document.querySelectorAll('.admin-subtab-content').forEach(content => {
+    content.classList.remove('active');
+  });
+  
+  const contentId = `admin${tabName.charAt(0).toUpperCase() + tabName.slice(1)}Tab`;
+  const targetContent = document.getElementById(contentId);
+  if (targetContent) {
+    targetContent.classList.add('active');
+  }
+  
+  // All data is loaded via real-time listeners on app start, no need to manually reload
+}
+
+// Load Announcements
+function loadAnnouncements() {
+  const unsubscribe = db.collection('Announcement')
+    .orderBy('createdAt', 'desc')
+    .onSnapshot(snapshot => {
+      const container = document.getElementById('announcementsList');
+      
+      if (snapshot.empty) {
+        container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📢</div><div class="empty-state-text">No announcements yet</div></div>';
+        return;
+      }
+      
+      container.innerHTML = '';
+      snapshot.forEach(doc => {
+        const announcement = doc.data();
+        container.appendChild(createAnnouncementCard(announcement));
+      });
+    }, error => {
+      console.error("Error loading announcements:", error);
+    });
+  
+  unsubscribers.push(unsubscribe);
+}
+
+function createAnnouncementCard(announcement) {
+  const card = document.createElement('div');
+  card.className = 'card announcement-card';
+  
+  const time = announcement.createdAt ? new Date(announcement.createdAt.toDate()).toLocaleString() : 'Just now';
+  
+  card.innerHTML = `
+    <div class="announcement-header">
+      <h3 class="announcement-title">${escapeHtml(announcement.title)}</h3>
+      <span class="announcement-time">${time}</span>
+    </div>
+    <div class="announcement-content">${escapeHtml(announcement.content)}</div>
+  `;
+  
+  return card;
+}
+
+// Load General Quests with real-time progress monitoring
+function loadGeneralQuests() {
+  console.log('Loading general quests...');
+  
+  let questsData = new Map(); // Store quests by ID
+  let isRendering = false; // Prevent concurrent renders
+  let needsRerender = false; // Track if we need to render after current render completes
+  
+  // Debounced render function
+  const debouncedRender = async () => {
+    if (isRendering) {
+      needsRerender = true;
+      return;
+    }
+    
+    isRendering = true;
+    await renderGeneralQuests(questsData);
+    isRendering = false;
+    
+    // If another update came in while rendering, render again
+    if (needsRerender) {
+      needsRerender = false;
+      setTimeout(debouncedRender, 100);
+    }
+  };
+  
+  // Listen to Quest collection changes
+  const questUnsubscribe = db.collection('Quest')
+    .where('isGeneral', '==', true)
+    .where('status', '==', 'published')
+    .orderBy('createdAt', 'desc')
+    .onSnapshot(async snapshot => {
+      console.log('General quests snapshot received:', snapshot.size, 'quests');
+      
+      // Update quests data
+      snapshot.docChanges().forEach(change => {
+        if (change.type === 'added' || change.type === 'modified') {
+          questsData.set(change.doc.id, { id: change.doc.id, ...change.doc.data() });
+        } else if (change.type === 'removed') {
+          questsData.delete(change.doc.id);
+        }
+      });
+      
+      await debouncedRender();
+    }, error => {
+      console.error("Error loading general quests:", error);
+      console.error("Error code:", error.code);
+      console.error("Error message:", error.message);
+      
+      const container = document.getElementById('generalQuestsList');
+      container.innerHTML = `<div class="empty-state"><div class="empty-state-icon">⚠️</div><div class="empty-state-text">Error loading quests: ${error.message}</div></div>`;
+    });
+  
+  unsubscribers.push(questUnsubscribe);
+  
+  // Listen to UserQuestProgress changes to trigger re-render when user completes quests
+  const progressUnsubscribe = db.collection('UserQuestProgress')
+    .where('userId', '==', currentUser.uid)
+    .onSnapshot(async snapshot => {
+      console.log('User quest progress updated');
+      // Re-render quests when progress changes
+      await debouncedRender();
+    });
+  
+  unsubscribers.push(progressUnsubscribe);
+}
+
+// Render general quests (helper function)
+async function renderGeneralQuests(questsData) {
+  const container = document.getElementById('generalQuestsList');
+  
+  if (questsData.size === 0) {
+    console.log('No general quests found');
+    container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">🎯</div><div class="empty-state-text">No general quests yet</div></div>';
+    return;
+  }
+  
+  container.innerHTML = '';
+  
+  // Process quests sequentially to maintain order
+  for (const [questId, quest] of questsData) {
+    console.log('Rendering quest:', quest.title);
+    const card = await createQuestCard(quest, 'general');
+    container.appendChild(card);
+  }
+}
+
+// Load Team Quests
+function loadTeamQuests() {
+  // For regular users with a team
+  if (!currentTeam && currentUserData.role !== 'admin') return;
+  
+  // For admins without selecting a team, show message
+  if (currentUserData.role === 'admin' && !currentTeam) {
+    document.getElementById('teamQuestsList').innerHTML = '<div class="empty-state"><div class="empty-state-icon">👥</div><div class="empty-state-text">Select a team to view their quests</div></div>';
+    return;
+  }
+  
+  let questsData = new Map(); // Store quests by ID
+  let isRendering = false; // Prevent concurrent renders
+  let needsRerender = false; // Track if we need to render after current render completes
+  
+  // Debounced render function
+  const debouncedRender = async () => {
+    if (isRendering) {
+      needsRerender = true;
+      return;
+    }
+    
+    isRendering = true;
+    await renderTeamQuests(questsData, currentTeam);
+    isRendering = false;
+    
+    // If another update came in while rendering, render again
+    if (needsRerender) {
+      needsRerender = false;
+      setTimeout(debouncedRender, 100);
+    }
+  };
+  
+  // Listen to Quest collection changes
+  const questUnsubscribe = db.collection('Quest')
+    .where('team', '==', db.doc('Team/' + currentTeam.id))
+    .where('status', '==', 'published')
+    .orderBy('createdAt', 'desc')
+    .onSnapshot(async snapshot => {
+      console.log('Team quests snapshot received:', snapshot.size, 'quests');
+      
+      // Update quests data
+      snapshot.docChanges().forEach(change => {
+        if (change.type === 'added' || change.type === 'modified') {
+          questsData.set(change.doc.id, { id: change.doc.id, ...change.doc.data() });
+        } else if (change.type === 'removed') {
+          questsData.delete(change.doc.id);
+        }
+      });
+      
+      await debouncedRender();
+    }, error => {
+      console.error("Error loading team quests:", error);
+    });
+  
+  unsubscribers.push(questUnsubscribe);
+  
+  // Listen to TeamQuestProgress changes to trigger re-render
+  const progressUnsubscribe = db.collection('TeamQuestProgress')
+    .where('team', '==', db.doc('Team/' + currentTeam.id))
+    .onSnapshot(async snapshot => {
+      console.log('Team quest progress updated');
+      await debouncedRender();
+    });
+  
+  unsubscribers.push(progressUnsubscribe);
+}
+
+// Render team quests (helper function)
+async function renderTeamQuests(questsData, team) {
+  const container = document.getElementById('teamQuestsList');
+  
+  if (questsData.size === 0) {
+    container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">🎯</div><div class="empty-state-text">No team quests yet</div></div>';
+    return;
+  }
+  
+  container.innerHTML = '';
+  
+  // Process quests sequentially to maintain order
+  for (const [questId, quest] of questsData) {
+    const card = await createQuestCard(quest, 'team');
+    container.appendChild(card);
+  }
+}
+
+// Admin-specific team quest loading
+function loadTeamQuestsForAdmin() {
+  if (!adminSelectedTeam) return;
+  
+  // Clear existing listeners
+  unsubscribers.forEach(unsub => unsub());
+  unsubscribers = [];
+  
+  const unsubscribe = db.collection('Quest')
+    .where('team', '==', db.doc('Team/' + adminSelectedTeam.id))
+    .where('status', '==', 'published')
+    .orderBy('createdAt', 'desc')
+    .onSnapshot(snapshot => {
+      const container = document.getElementById('teamQuestsList');
+      
+      if (snapshot.empty) {
+        container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">🎯</div><div class="empty-state-text">No team quests for this team</div></div>';
+        return;
+      }
+      
+      container.innerHTML = '';
+      snapshot.forEach(async doc => {
+        const quest = { id: doc.id, ...doc.data() };
+        const card = await createQuestCardForAdmin(quest, adminSelectedTeam);
+        container.appendChild(card);
+      });
+    }, error => {
+      console.error("Error loading team quests:", error);
+    });
+  
+  unsubscribers.push(unsubscribe);
+}
+
+async function createQuestCard(quest, category) {
+  const card = document.createElement('div');
+  card.className = 'card quest-card';
+  
+  // Get progress for this quest
+  let progress = null;
+  const isGeneralQuest = category === 'general' || quest.isGeneral;
+  
+  if (isGeneralQuest) {
+    // For general quests, check UserQuestProgress (individual progress)
+    const progressDoc = await db.collection('UserQuestProgress')
+      .where('userId', '==', currentUser.uid)
+      .where('quest', '==', db.doc('Quest/' + quest.id))
+      .get();
+    
+    if (!progressDoc.empty) {
+      progress = progressDoc.docs[0].data();
+      progress.id = progressDoc.docs[0].id;
+    }
+  } else if (currentTeam) {
+    // For team quests, check TeamQuestProgress
+    const progressDoc = await db.collection('TeamQuestProgress')
+      .where('team', '==', db.doc('Team/' + currentTeam.id))
+      .where('quest', '==', db.doc('Quest/' + quest.id))
+      .get();
+    
+    if (!progressDoc.empty) {
+      progress = progressDoc.docs[0].data();
+      progress.id = progressDoc.docs[0].id;
+    }
+  }
+  
+  // Check if quest is locked (depends on another quest)
+  let isLocked = false;
+  if (quest.dependsOnQuest) {
+    const dependencyRef = quest.dependsOnQuest;
+    
+    if (isGeneralQuest) {
+      // Check user's progress for dependency
+      const dependencyProgress = await db.collection('UserQuestProgress')
+        .where('userId', '==', currentUser.uid)
+        .where('quest', '==', dependencyRef)
+        .where('status', '==', 'completed')
+        .get();
+      
+      isLocked = dependencyProgress.empty;
+    } else if (currentTeam) {
+      // Check team's progress for dependency
+      const dependencyProgress = await db.collection('TeamQuestProgress')
+        .where('team', '==', db.doc('Team/' + currentTeam.id))
+        .where('quest', '==', dependencyRef)
+        .where('status', '==', 'completed')
+        .get();
+      
+      isLocked = dependencyProgress.empty;
+    }
+  }
+  
+  if (isLocked) {
+    card.classList.add('locked');
+  }
+  
+  const statusBadge = progress ? `<span class="card-badge badge-${progress.status}">${progress.status}</span>` : '';
+  const typeBadge = `<span class="card-badge badge-${quest.type}">${quest.type}</span>`;
+  const categoryBadge = `<span class="card-badge badge-${category}">${category}</span>`;
+  
+  let content = `
+    <div class="card-header">
+      <h3 class="card-title">${escapeHtml(quest.title)}</h3>
+      <div>
+        ${categoryBadge}
+        ${typeBadge}
+        ${statusBadge}
+      </div>
+    </div>
+    <p class="quest-description">${escapeHtml(quest.description)}</p>
+  `;
+  
+  // Show quest result and points if completed
+  if (progress && progress.status === 'completed') {
+    content += `
+      <div class="feedback-box success">
+        ✅ Quest completed! 
+        <strong>+${progress.pointsAwarded || 0} points</strong>
+      </div>
+    `;
+    if (progress.submittedAnswer) {
+      content += `<p class="mt-2"><strong>Your answer:</strong> ${escapeHtml(progress.submittedAnswer)}</p>`;
+    }
+    if (progress.adminFeedback) {
+      content += `<p class="mt-2"><strong>Feedback:</strong> ${escapeHtml(progress.adminFeedback)}</p>`;
+    }
+  } else if (isLocked) {
+    content += `<div class="feedback-box error">🔒 This quest is locked. Complete the required quest first.</div>`;
+  } else if (!isGeneralQuest && !currentTeam) {
+    // Only team quests require a team
+    content += `<div class="feedback-box error">You need to join a team to complete team quests.</div>`;
+  } else {
+    // Show submission form or status
+    if (!progress || progress.status === 'rejected') {
+      content += createSubmissionForm(quest, progress, isGeneralQuest);
+      
+      // Show rejection reason if rejected
+      if (progress && progress.status === 'rejected' && progress.adminFeedback) {
+        content += `<div class="feedback-box error"><strong>Rejected:</strong> ${escapeHtml(progress.adminFeedback)}</div>`;
+      }
+    } else if (progress.status === 'pending') {
+      content += `<div class="feedback-box">⏳ Your submission is pending review...</div>`;
+      if (progress.submittedAnswer) {
+        content += `<p class="mt-2"><strong>Your answer:</strong> ${escapeHtml(progress.submittedAnswer)}</p>`;
+      }
+      if (progress.mediaUrl) {
+        content += `<p class="mt-2"><strong>Your upload:</strong> <a href="${progress.mediaUrl}" target="_blank">View file</a></p>`;
+      }
+    }
+  }
+  
+  card.innerHTML = content;
+  return card;
+}
+
+function createSubmissionForm(quest, existingProgress, isGeneralQuest = false) {
+  const questId = quest.id;
+  const progressId = existingProgress ? existingProgress.id : null;
+  
+  let formHtml = '<div class="submission-form">';
+  
+  // Show hint button if available (only for team quests with team hints)
+  if (quest.hint && !isGeneralQuest && currentTeam && currentTeam.hintCount > 0) {
+    formHtml += `
+      <button class="btn btn-secondary mb-2" onclick="useHint('${questId}')">
+        💡 Use Hint (${currentTeam.hintCount} available)
+      </button>
+    `;
+  }
+  
+  formHtml += `<form onsubmit="submitQuest(event, '${questId}', '${quest.type}', ${progressId ? "'" + progressId + "'" : 'null'}, ${isGeneralQuest})">`;
+  
+  if (quest.type === 'word') {
+    formHtml += `
+      <div class="form-group">
+        <label class="form-label">Your Answer</label>
+        <input type="text" class="form-input" name="answer" required>
+      </div>
+    `;
+  } else if (quest.type === 'media') {
+    formHtml += `
+      <div class="form-group">
+        <label class="form-label">Upload Photo/Video</label>
+        <div class="file-input-wrapper">
+          <input type="file" id="file-${questId}" name="media" accept="image/*,video/*" required onchange="updateFileName('${questId}')">
+          <label for="file-${questId}" class="file-input-label">
+            📎 Choose file...
+          </label>
+        </div>
+        <div id="filename-${questId}" class="file-preview"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Description (optional)</label>
+        <textarea class="form-textarea" name="description" rows="3"></textarea>
+      </div>
+    `;
+  }
+  
+  formHtml += `
+      <div class="quest-actions">
+        <button type="submit" class="btn btn-primary">Submit</button>
+      </div>
+    </form>
+  </div>`;
+  
+  return formHtml;
+}
+
+function updateFileName(questId) {
+  const fileInput = document.getElementById(`file-${questId}`);
+  const preview = document.getElementById(`filename-${questId}`);
+  if (fileInput.files.length > 0) {
+    preview.textContent = `Selected: ${fileInput.files[0].name}`;
+  }
+}
+
+// Create quest card for admin viewing other teams
+async function createQuestCardForAdmin(quest, team) {
+  const card = document.createElement('div');
+  card.className = 'card quest-card';
+  
+  // Get progress for this quest
+  let progress = null;
+  const progressDoc = await db.collection('TeamQuestProgress')
+    .where('team', '==', db.doc('Team/' + team.id))
+    .where('quest', '==', db.doc('Quest/' + quest.id))
+    .get();
+  
+  if (!progressDoc.empty) {
+    progress = progressDoc.docs[0].data();
+    progress.id = progressDoc.docs[0].id;
+  }
+  
+  const statusBadge = progress ? `<span class="card-badge badge-${progress.status}">${progress.status}</span>` : '<span class="card-badge badge-secondary">Not Started</span>';
+  const typeBadge = `<span class="card-badge badge-${quest.type}">${quest.type}</span>`;
+  
+  let content = `
+    <div class="card-header">
+      <h3 class="card-title">${escapeHtml(quest.title)}</h3>
+      <div>
+        ${typeBadge}
+        ${statusBadge}
+      </div>
+    </div>
+    <p class="quest-description">${escapeHtml(quest.description)}</p>
+    <p class="text-secondary"><strong>Team:</strong> ${escapeHtml(team.name)}</p>
+  `;
+  
+  // Show quest details for admin
+  if (progress && progress.status === 'completed') {
+    content += `
+      <div class="feedback-box success">
+        ✅ Completed! 
+        <strong>+${progress.pointsAwarded || 0} points</strong>
+      </div>
+    `;
+    if (progress.submittedAnswer) {
+      content += `<p class="mt-2"><strong>Answer:</strong> ${escapeHtml(progress.submittedAnswer)}</p>`;
+    }
+    if (progress.adminFeedback) {
+      content += `<p class="mt-2"><strong>Feedback:</strong> ${escapeHtml(progress.adminFeedback)}</p>`;
+    }
+  } else if (progress && progress.status === 'pending') {
+    content += `<div class="feedback-box warning">⏳ Pending review</div>`;
+    if (progress.submittedAnswer) {
+      content += `<p class="mt-2"><strong>Submitted answer:</strong> ${escapeHtml(progress.submittedAnswer)}</p>`;
+    }
+  } else if (progress && progress.status === 'rejected') {
+    content += `<div class="feedback-box error">❌ Rejected</div>`;
+    if (progress.adminFeedback) {
+      content += `<p class="mt-2"><strong>Feedback:</strong> ${escapeHtml(progress.adminFeedback)}</p>`;
+    }
+  } else {
+    content += `<div class="feedback-box">📋 Not yet started by team</div>`;
+  }
+  
+  card.innerHTML = content;
+  return card;
+}
+
+async function submitQuest(event, questId, questType, progressId, isGeneralQuest = false) {
+  event.preventDefault();
+  
+  // Team quests require a team, general quests don't
+  if (!isGeneralQuest && !currentTeam) {
+    alert('You need to be in a team to submit team quests.');
+    return;
+  }
+  
+  const form = event.target;
+  const submitBtn = form.querySelector('button[type="submit"]');
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Submitting...';
+  
+  try {
+    let submissionData = {
+      quest: db.doc('Quest/' + questId),
+      status: 'pending',
+      submittedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      submittedAnswer: null,
+      mediaUrl: null,
+      pointsAwarded: 0,
+      hintUsed: false
+    };
+    
+    // Add user ID for general quests, team reference for team quests
+    if (isGeneralQuest) {
+      submissionData.userId = currentUser.uid;
+    } else {
+      submissionData.team = db.doc('Team/' + currentTeam.id);
+    }
+    
+    if (questType === 'word') {
+      const answer = form.answer.value.trim();
+      submissionData.submittedAnswer = answer;
+      
+      // Get quest data to check auto-approve setting
+      const questDoc = await db.collection('Quest').doc(questId).get();
+      const quest = questDoc.data();
+      
+      // Check if quest has auto-approve enabled
+      if (quest.autoApprove && quest.answer) {
+        // Auto-check word answer
+        if (answer.toLowerCase() === quest.answer.toLowerCase()) {
+          // Correct answer!
+          submissionData.status = 'completed';
+          submissionData.pointsAwarded = quest.points || 10;
+          submissionData.reviewedAt = firebase.firestore.FieldValue.serverTimestamp();
+          submissionData.adminFeedback = 'Correct answer! (Auto-checked)';
+          
+          // Update team score (only for team quests)
+          if (!isGeneralQuest && currentTeam) {
+            await db.collection('Team').doc(currentTeam.id).update({
+              score: firebase.firestore.FieldValue.increment(submissionData.pointsAwarded)
+            });
+          }
+        } else {
+          // Wrong answer
+          submissionData.status = 'rejected';
+          submissionData.adminFeedback = 'Incorrect answer. Please try again.';
+          submissionData.reviewedAt = firebase.firestore.FieldValue.serverTimestamp();
+        }
+      }
+      // else: requires manual review, stays as 'pending'
+      
+    } else if (questType === 'media') {
+      const file = form.media.files[0];
+      
+      // Get quest data to check auto-approve setting
+      const questDoc = await db.collection('Quest').doc(questId).get();
+      const quest = questDoc.data();
+      
+      if (file) {
+        // Upload file to storage
+        const storageRef = storage.ref();
+        const userId = isGeneralQuest ? currentUser.uid : currentTeam.id;
+        const fileRef = storageRef.child(`submissions/${userId}/${questId}/${Date.now()}_${file.name}`);
+        await fileRef.put(file);
+        const downloadURL = await fileRef.getDownloadURL();
+        
+        submissionData.mediaUrl = downloadURL;
+        submissionData.submittedAnswer = form.description ? form.description.value.trim() : '';
+        
+        // Auto-approve if enabled
+        if (quest.autoApprove) {
+          submissionData.status = 'completed';
+          submissionData.pointsAwarded = quest.points || 10;
+          submissionData.reviewedAt = firebase.firestore.FieldValue.serverTimestamp();
+          submissionData.adminFeedback = 'Submission accepted! (Auto-approved)';
+          
+          // Update team score (only for team quests)
+          if (!isGeneralQuest && currentTeam) {
+            await db.collection('Team').doc(currentTeam.id).update({
+              score: firebase.firestore.FieldValue.increment(submissionData.pointsAwarded)
+            });
+          }
+        }
+      }
+    }
+    
+    // Create or update progress in the appropriate collection
+    const collectionName = isGeneralQuest ? 'UserQuestProgress' : 'TeamQuestProgress';
+    
+    if (progressId) {
+      await db.collection(collectionName).doc(progressId).update(submissionData);
+    } else {
+      await db.collection(collectionName).add(submissionData);
+    }
+    
+    if (submissionData.status === 'completed') {
+      alert(`Quest completed! You earned ${submissionData.pointsAwarded} points! 🎉`);
+    } else if (submissionData.status === 'rejected') {
+      alert(`${submissionData.adminFeedback}`);
+    } else {
+      alert('Quest submitted successfully! Awaiting review.');
+    }
+    
+    form.reset();
+    
+  } catch (error) {
+    console.error('Error submitting quest:', error);
+    alert('Error submitting quest: ' + error.message);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Submit';
+  }
+}
+
+async function useHint(questId) {
+  if (!currentTeam || currentTeam.hintCount <= 0) {
+    alert('No hints available!');
+    return;
+  }
+  
+  try {
+    const questDoc = await db.collection('Quest').doc(questId).get();
+    const quest = questDoc.data();
+    
+    if (!quest.hint) {
+      alert('No hint available for this quest.');
+      return;
+    }
+    
+    // Deduct hint
+    await db.collection('Team').doc(currentTeam.id).update({
+      hintCount: firebase.firestore.FieldValue.increment(-1)
+    });
+    
+    // Update local team data
+    currentTeam.hintCount--;
+    document.getElementById('hintCount').textContent = currentTeam.hintCount;
+    
+    // Show hint
+    alert(`Hint: ${quest.hint}`);
+    
+  } catch (error) {
+    console.error('Error using hint:', error);
+    alert('Error using hint: ' + error.message);
+  }
+}
+
+// Chat functionality
+function loadMessages() {
+  // For regular users with a team
+  if (!currentTeam && currentUserData.role !== 'admin') return;
+  
+  // For admins without selecting a team, show message
+  if (currentUserData.role === 'admin' && !currentTeam) {
+    document.getElementById('chatMessages').innerHTML = '<div class="empty-state"><div class="empty-state-icon">👥</div><div class="empty-state-text">Select a team to view their chat</div></div>';
+    document.querySelector('.chat-input-container').style.display = 'none';
+    return;
+  }
+  
+  const unsubscribe = db.collection('Message')
+    .where('team', '==', db.doc('Team/' + currentTeam.id))
+    .orderBy('createdAt', 'asc')
+    .onSnapshot(snapshot => {
+      const container = document.getElementById('chatMessages');
+      container.innerHTML = '';
+      
+      snapshot.forEach(async doc => {
+        const message = doc.data();
+        const messageEl = await createMessageElement(message);
+        container.appendChild(messageEl);
+      });
+      
+      // Scroll to bottom
+      container.scrollTop = container.scrollHeight;
+      
+      // Mark messages as read by team
+      if (currentUserData.role !== 'admin') {
+        snapshot.forEach(doc => {
+          const message = doc.data();
+          if (!message.isReadByTeam && message.sender.id !== currentUser.uid) {
+            db.collection('Message').doc(doc.id).update({ isReadByTeam: true });
+          }
+        });
+      }
+    }, error => {
+      console.error("Error loading messages:", error);
+    });
+  
+  unsubscribers.push(unsubscribe);
+}
+
+// Admin-specific message loading
+function loadMessagesForAdmin() {
+  if (!adminSelectedTeam) return;
+  
+  // Clear existing listeners
+  unsubscribers.forEach(unsub => unsub());
+  unsubscribers = [];
+  
+  const unsubscribe = db.collection('Message')
+    .where('team', '==', db.doc('Team/' + adminSelectedTeam.id))
+    .orderBy('createdAt', 'asc')
+    .onSnapshot(snapshot => {
+      const container = document.getElementById('chatMessages');
+      container.innerHTML = '';
+      
+      if (snapshot.empty) {
+        container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">💬</div><div class="empty-state-text">No messages yet for this team</div></div>';
+        return;
+      }
+      
+      snapshot.forEach(async doc => {
+        const message = doc.data();
+        const messageEl = await createMessageElement(message);
+        container.appendChild(messageEl);
+      });
+      
+      // Scroll to bottom
+      container.scrollTop = container.scrollHeight;
+    }, error => {
+      console.error("Error loading messages:", error);
+    });
+  
+  unsubscribers.push(unsubscribe);
+}
+
+async function createMessageElement(message) {
+  const div = document.createElement('div');
+  div.className = 'message';
+  
+  // Get sender info
+  let senderData = { displayName: 'Unknown', photoUrl: '' };
+  if (message.sender) {
+    const senderDoc = await db.collection('User').doc(message.sender.id).get();
+    if (senderDoc.exists) {
+      senderData = senderDoc.data();
+    }
+  }
+  
+  const isOwn = message.sender && message.sender.id === currentUser.uid;
+  if (isOwn) {
+    div.classList.add('own');
+  }
+  
+  const time = message.createdAt ? new Date(message.createdAt.toDate()).toLocaleTimeString() : 'Just now';
+  const isAdmin = senderData.role === 'admin';
+  const adminBadge = isAdmin ? '<span class="message-badge">Admin</span>' : '';
+  
+  div.innerHTML = `
+    <img src="${senderData.photoUrl || 'https://via.placeholder.com/36'}" alt="${senderData.displayName}" class="message-avatar">
+    <div class="message-content">
+      <div class="message-header">
+        <span class="message-sender">${escapeHtml(senderData.displayName)}</span>
+        ${adminBadge}
+        <span class="message-time">${time}</span>
+      </div>
+      <div class="message-text">${escapeHtml(message.content)}</div>
+    </div>
+  `;
+  
+  return div;
+}
+
+async function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const content = input.value.trim();
+  
+  // Determine which team to send to (regular user's team or admin's selected team)
+  const targetTeam = currentUserData.role === 'admin' && adminSelectedTeam ? adminSelectedTeam : currentTeam;
+  
+  if (!content || !targetTeam) return;
+  
+  try {
+    await db.collection('Message').add({
+      content: content,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      sender: db.doc('User/' + currentUser.uid),
+      team: db.doc('Team/' + targetTeam.id),
+      isReadByAdmin: currentUserData.role === 'admin',
+      isReadByTeam: currentUserData.role !== 'admin'
+    });
+    
+    input.value = '';
+  } catch (error) {
+    console.error('Error sending message:', error);
+    alert('Error sending message: ' + error.message);
+  }
+}
+
+// Admin Functions
+async function loadAdminData() {
+  // Load teams
+  const teamsSnapshot = await db.collection('Team').get();
+  document.getElementById('totalTeams').textContent = teamsSnapshot.size;
+  
+  const teamsList = document.getElementById('adminTeamsList');
+  teamsList.innerHTML = '';
+  
+  for (const doc of teamsSnapshot.docs) {
+    const team = { id: doc.id, ...doc.data() };
+    
+    // Count team members
+    const membersSnapshot = await db.collection('User').where('team', '==', db.doc('Team/' + team.id)).get();
+    
+    const teamItem = document.createElement('div');
+    teamItem.className = 'card';
+    teamItem.innerHTML = `
+      <div class="team-item">
+        <div class="team-item-info">
+          <h3>${escapeHtml(team.name)}</h3>
+          <div class="team-item-stats">
+            <span>👥 ${membersSnapshot.size} members</span>
+            <span>🏆 ${team.score || 0} points</span>
+            <span>💡 ${team.hintCount || 0} hints</span>
+          </div>
+        </div>
+        <button class="btn btn-outline" onclick="viewTeamDetails('${team.id}')">View</button>
+      </div>
+    `;
+    teamsList.appendChild(teamItem);
+  }
+  
+  // Load quests count
+  const allQuestsSnapshot = await db.collection('Quest').get();
+  const bankQuests = allQuestsSnapshot.docs.filter(doc => doc.data().status === 'draft');
+  const publishedQuests = allQuestsSnapshot.docs.filter(doc => doc.data().status === 'published');
+  
+  document.getElementById('bankQuests').textContent = bankQuests.length;
+  document.getElementById('publishedQuests').textContent = publishedQuests.length;
+  
+  // Load pending submissions
+  loadPendingSubmissions();
+  
+  // Populate team select for quest creation
+  const teamSelect = document.getElementById('questTeamSelect');
+  teamSelect.innerHTML = '<option value="">Select a team...</option>';
+  teamsSnapshot.forEach(doc => {
+    const team = doc.data();
+    const option = document.createElement('option');
+    option.value = doc.id;
+    option.textContent = team.name;
+    teamSelect.appendChild(option);
+  });
+}
+
+// Load Quest Bank (draft quests) with real-time updates
+function loadQuestBank() {
+  const unsubscribe = db.collection('Quest')
+    .where('status', '==', 'draft')
+    .orderBy('createdAt', 'desc')
+    .onSnapshot(snapshot => {
+      const container = document.getElementById('questBankList');
+      
+      if (snapshot.empty) {
+        container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📦</div><div class="empty-state-text">No quests in the bank. Create one to get started!</div></div>';
+        return;
+      }
+      
+      container.innerHTML = '';
+      
+      snapshot.forEach(doc => {
+        const quest = { id: doc.id, ...doc.data() };
+        const card = createQuestBankCard(quest);
+        container.appendChild(card);
+      });
+      
+      // Update counter
+      document.getElementById('bankQuests').textContent = snapshot.size;
+    }, error => {
+      console.error("Error loading quest bank:", error);
+    });
+  
+  unsubscribers.push(unsubscribe);
+}
+
+// Create quest bank card
+function createQuestBankCard(quest) {
+  const card = document.createElement('div');
+  card.className = 'quest-bank-card';
+  
+  const typeBadge = `<span class="card-badge badge-${quest.type}">${quest.type}</span>`;
+  const scopeBadge = quest.isGeneral 
+    ? '<span class="card-badge badge-general">General</span>' 
+    : '<span class="card-badge badge-team">Team</span>';
+  const autoBadge = quest.autoApprove 
+    ? '<span class="card-badge badge-auto">Auto-approve</span>' 
+    : '';
+  const chainBadge = quest.dependsOnQuest 
+    ? '<span class="card-badge badge-chained">Chained</span>' 
+    : '';
+  
+  card.innerHTML = `
+    <div class="quest-bank-header">
+      <div>
+        <div class="quest-bank-title">${escapeHtml(quest.title)}</div>
+        <div class="quest-bank-meta">
+          ${typeBadge}
+          ${scopeBadge}
+          ${autoBadge}
+          ${chainBadge}
+          <span>⭐ ${quest.points || 10} pts</span>
+        </div>
+      </div>
+      <span class="card-badge badge-draft">Draft</span>
+    </div>
+    <p class="quest-description">${escapeHtml(quest.description)}</p>
+    ${quest.hint ? `<p class="text-secondary"><strong>Hint:</strong> ${escapeHtml(quest.hint)}</p>` : ''}
+    ${quest.answer && quest.type === 'word' ? `<p class="text-secondary"><strong>Answer:</strong> ${escapeHtml(quest.answer)}</p>` : ''}
+    <div class="quest-bank-actions">
+      <button class="btn btn-primary btn-small" onclick="publishQuest('${quest.id}')">Publish</button>
+      <button class="btn btn-secondary btn-small" onclick="editQuest('${quest.id}')">Edit</button>
+      <button class="btn btn-danger btn-small" onclick="deleteQuest('${quest.id}')">Delete</button>
+    </div>
+  `;
+  
+  return card;
+}
+
+// Load published quests with real-time updates
+function loadPublishedQuests() {
+  const unsubscribe = db.collection('Quest')
+    .where('status', '==', 'published')
+    .orderBy('createdAt', 'desc')
+    .onSnapshot(snapshot => {
+      const generalQuests = [];
+      const teamQuests = [];
+      
+      snapshot.forEach(doc => {
+        const quest = { id: doc.id, ...doc.data() };
+        if (quest.isGeneral) {
+          generalQuests.push(quest);
+        } else {
+          teamQuests.push(quest);
+        }
+      });
+      
+      // Populate general quests
+      const generalContainer = document.getElementById('publishedGeneralList');
+      if (generalQuests.length === 0) {
+        generalContainer.innerHTML = '<div class="empty-state"><div class="empty-state-text">No published general quests</div></div>';
+      } else {
+        generalContainer.innerHTML = '';
+        generalQuests.forEach(quest => {
+          const card = createPublishedQuestCard(quest);
+          generalContainer.appendChild(card);
+        });
+      }
+      
+      // Populate team quests
+      const teamContainer = document.getElementById('publishedTeamList');
+      if (teamQuests.length === 0) {
+        teamContainer.innerHTML = '<div class="empty-state"><div class="empty-state-text">No published team quests</div></div>';
+      } else {
+        teamContainer.innerHTML = '';
+        teamQuests.forEach(quest => {
+          const card = createPublishedQuestCard(quest);
+          teamContainer.appendChild(card);
+        });
+      }
+      
+      // Update counter
+      document.getElementById('publishedQuests').textContent = snapshot.size;
+    }, error => {
+      console.error("Error loading published quests:", error);
+    });
+  
+  unsubscribers.push(unsubscribe);
+}
+
+// Create published quest card
+function createPublishedQuestCard(quest) {
+  const card = document.createElement('div');
+  card.className = 'quest-bank-card';
+  
+  const typeBadge = `<span class="card-badge badge-${quest.type}">${quest.type}</span>`;
+  const scopeBadge = quest.isGeneral 
+    ? '<span class="card-badge badge-general">General</span>' 
+    : '<span class="card-badge badge-team">Team</span>';
+  const autoBadge = quest.autoApprove 
+    ? '<span class="card-badge badge-auto">Auto-approve</span>' 
+    : '';
+  const chainBadge = quest.dependsOnQuest 
+    ? '<span class="card-badge badge-chained">Chained</span>' 
+    : '';
+  
+  card.innerHTML = `
+    <div class="quest-bank-header">
+      <div>
+        <div class="quest-bank-title">${escapeHtml(quest.title)}</div>
+        <div class="quest-bank-meta">
+          ${typeBadge}
+          ${scopeBadge}
+          ${autoBadge}
+          ${chainBadge}
+          <span>⭐ ${quest.points || 10} pts</span>
+        </div>
+      </div>
+      <span class="card-badge badge-completed">Published</span>
+    </div>
+    <p class="quest-description">${escapeHtml(quest.description)}</p>
+    ${quest.hint ? `<p class="text-secondary"><strong>Hint:</strong> ${escapeHtml(quest.hint)}</p>` : ''}
+    <div class="quest-bank-actions">
+      <button class="btn btn-warning btn-small" onclick="unpublishQuest('${quest.id}')">Move to Bank</button>
+      <button class="btn btn-secondary btn-small" onclick="editQuest('${quest.id}')">Edit</button>
+      <button class="btn btn-danger btn-small" onclick="deleteQuest('${quest.id}')">Delete</button>
+    </div>
+  `;
+  
+  return card;
+}
+
+// Publish a quest from the bank
+async function publishQuest(questId) {
+  const confirmed = confirm('Publish this quest? It will become visible to users immediately.');
+  if (!confirmed) return;
+  
+  try {
+    // Get the quest
+    const questDoc = await db.collection('Quest').doc(questId).get();
+    const quest = questDoc.data();
+    
+    // Check if it's a team quest and needs a team assigned
+    if (!quest.isGeneral && !quest.team) {
+      // Prompt for team selection
+      const teamsSnapshot = await db.collection('Team').get();
+      if (teamsSnapshot.empty) {
+        alert('No teams available. Create a team first.');
+        return;
+      }
+      
+      let teamOptions = 'Select a team:\n';
+      const teams = [];
+      teamsSnapshot.forEach((doc, index) => {
+        teams.push({ id: doc.id, name: doc.data().name });
+        teamOptions += `${index + 1}. ${doc.data().name}\n`;
+      });
+      
+      const selection = prompt(teamOptions);
+      const teamIndex = parseInt(selection) - 1;
+      
+      if (teamIndex >= 0 && teamIndex < teams.length) {
+        await db.collection('Quest').doc(questId).update({
+          status: 'published',
+          publishedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          team: db.doc('Team/' + teams[teamIndex].id)
+        });
+      } else {
+        alert('Invalid team selection.');
+        return;
+      }
+    } else {
+      await db.collection('Quest').doc(questId).update({
+        status: 'published',
+        publishedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+    
+    alert('Quest published successfully!');
+    // Real-time listeners will auto-update the UI
+    
+  } catch (error) {
+    console.error('Error publishing quest:', error);
+    alert('Error publishing quest: ' + error.message);
+  }
+}
+
+// Unpublish a quest (move back to bank)
+async function unpublishQuest(questId) {
+  const confirmed = confirm('Move this quest back to the Quest Bank? It will no longer be visible to users.');
+  if (!confirmed) return;
+  
+  try {
+    await db.collection('Quest').doc(questId).update({
+      status: 'draft'
+    });
+    
+    alert('Quest moved to Quest Bank.');
+    // Real-time listeners will auto-update the UI
+    
+  } catch (error) {
+    console.error('Error unpublishing quest:', error);
+    alert('Error: ' + error.message);
+  }
+}
+
+// Delete a quest
+async function deleteQuest(questId) {
+  const confirmed = confirm('Are you sure you want to delete this quest? This action cannot be undone.');
+  if (!confirmed) return;
+  
+  try {
+    // Check if quest has any submissions
+    const submissions = await db.collection('TeamQuestProgress')
+      .where('quest', '==', db.doc('Quest/' + questId))
+      .get();
+    
+    if (!submissions.empty) {
+      const confirmDelete = confirm(`This quest has ${submissions.size} submission(s). Delete anyway?`);
+      if (!confirmDelete) return;
+    }
+    
+    await db.collection('Quest').doc(questId).delete();
+    
+    alert('Quest deleted.');
+    // Real-time listeners will auto-update the UI
+    
+  } catch (error) {
+    console.error('Error deleting quest:', error);
+    alert('Error deleting quest: ' + error.message);
+  }
+}
+
+// Edit quest (placeholder - would open modal with quest data)
+async function editQuest(questId) {
+  alert('Edit functionality coming soon! Quest ID: ' + questId);
+  // TODO: Implement edit modal
+}
+
+function loadPendingSubmissions() {
+  // Load both team and user quest progress submissions
+  
+  // Team quest submissions
+  const teamUnsubscribe = db.collection('TeamQuestProgress')
+    .where('status', '==', 'pending')
+    .orderBy('submittedAt', 'desc')
+    .onSnapshot(async teamSnapshot => {
+      await renderAllPendingSubmissions(teamSnapshot, 'team');
+    }, error => {
+      console.error("Error loading team pending submissions:", error);
+    });
+  
+  unsubscribers.push(teamUnsubscribe);
+  
+  // User quest submissions
+  const userUnsubscribe = db.collection('UserQuestProgress')
+    .where('status', '==', 'pending')
+    .orderBy('submittedAt', 'desc')
+    .onSnapshot(async userSnapshot => {
+      await renderAllPendingSubmissions(userSnapshot, 'user');
+    }, error => {
+      console.error("Error loading user pending submissions:", error);
+    });
+  
+  unsubscribers.push(userUnsubscribe);
+}
+
+// Global storage for pending submissions
+let allPendingSubmissions = { team: [], user: [] };
+
+async function renderAllPendingSubmissions(snapshot, type) {
+  // Store submissions by type
+  allPendingSubmissions[type] = snapshot.docs.map(doc => ({
+    id: doc.id,
+    type: type,
+    ...doc.data()
+  }));
+  
+  // Combine and sort all submissions
+  const allSubmissions = [
+    ...allPendingSubmissions.team,
+    ...allPendingSubmissions.user
+  ].sort((a, b) => {
+    const timeA = a.submittedAt?.toMillis() || 0;
+    const timeB = b.submittedAt?.toMillis() || 0;
+    return timeB - timeA; // Newest first
+  });
+  
+  // Update badge count
+  document.getElementById('pendingSubmissions').textContent = allSubmissions.length;
+  
+  const container = document.getElementById('pendingSubmissionsList');
+  
+  if (allSubmissions.length === 0) {
+    container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">✅</div><div class="empty-state-text">No pending submissions</div></div>';
+    return;
+  }
+  
+  container.innerHTML = '';
+  
+  for (const submission of allSubmissions) {
+    const card = await createSubmissionReviewCard(submission);
+    container.appendChild(card);
+  }
+}
+
+async function createSubmissionReviewCard(progress) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  
+  // Get quest data
+  const questDoc = await progress.quest.get();
+  const quest = { id: questDoc.id, ...questDoc.data() };
+  
+  // Get team or user data based on submission type
+  let submitterInfo = '';
+  let submitterId = null;
+  
+  if (progress.type === 'team') {
+    const teamDoc = await progress.team.get();
+    const team = { id: teamDoc.id, ...teamDoc.data() };
+    submitterInfo = `<p class="text-secondary">Team: ${escapeHtml(team.name)}</p>`;
+    submitterId = team.id;
+  } else {
+    // User submission
+    const userDoc = await db.collection('User').doc(progress.userId).get();
+    const user = { id: userDoc.id, ...userDoc.data() };
+    submitterInfo = `<p class="text-secondary">User: ${escapeHtml(user.displayName || user.email)}</p>`;
+    submitterId = user.id;
+  }
+  
+  let submissionContent = '';
+  if (progress.submittedAnswer) {
+    submissionContent = `<p><strong>Answer:</strong> ${escapeHtml(progress.submittedAnswer)}</p>`;
+  }
+  if (progress.mediaUrl) {
+    const isImage = progress.mediaUrl.match(/\.(jpg|jpeg|png|gif|webp)$/i);
+    if (isImage) {
+      submissionContent += `<p><strong>Upload:</strong><br><img src="${progress.mediaUrl}" style="max-width: 300px; border-radius: 0.5rem; margin-top: 0.5rem;"></p>`;
+    } else {
+      submissionContent += `<p><strong>Upload:</strong> <a href="${progress.mediaUrl}" target="_blank">View file</a></p>`;
+    }
+  }
+  
+  const correctAnswer = quest.answer ? `<p class="text-secondary"><strong>Expected answer:</strong> ${escapeHtml(quest.answer)}</p>` : '';
+  const questTypeLabel = progress.type === 'team' ? 'Team Quest' : 'General Quest';
+  
+  card.innerHTML = `
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">${escapeHtml(quest.title)}</h3>
+        ${submitterInfo}
+        <span class="card-badge badge-${progress.type}">${questTypeLabel}</span>
+      </div>
+      <span class="card-badge badge-pending">Pending</span>
+    </div>
+    <p class="quest-description">${escapeHtml(quest.description)}</p>
+    ${correctAnswer}
+    ${submissionContent}
+    <div class="quest-actions mt-2">
+      <button class="btn btn-success" onclick="reviewSubmission('${progress.id}', 'completed', '${submitterId}', '${progress.type}', ${quest.points || 10})">✓ Approve</button>
+      <button class="btn btn-danger" onclick="reviewSubmission('${progress.id}', 'rejected', '${submitterId}', '${progress.type}', 0)">✗ Reject</button>
+    </div>
+  `;
+  
+  return card;
+}
+
+async function reviewSubmission(progressId, status, submitterId, type, points) {
+  const feedback = status === 'rejected' ? prompt('Enter feedback for rejection:') : prompt('Enter feedback (optional):');
+  
+  if (status === 'rejected' && !feedback) {
+    alert('Feedback is required for rejection.');
+    return;
+  }
+  
+  try {
+    const collectionName = type === 'team' ? 'TeamQuestProgress' : 'UserQuestProgress';
+    
+    const updateData = {
+      status,
+      reviewedAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    
+    if (feedback) {
+      updateData.adminFeedback = feedback;
+    }
+    
+    // If approved, add points
+    if (status === 'completed') {
+      updateData.pointsAwarded = points;
+      
+      // Update team score if it's a team quest
+      if (type === 'team') {
+        await db.collection('Team').doc(submitterId).update({
+          score: firebase.firestore.FieldValue.increment(points)
+        });
+      }
+    }
+    
+    await db.collection(collectionName).doc(progressId).update(updateData);
+    
+    alert('Submission reviewed successfully!');
+  } catch (error) {
+    console.error('Error reviewing submission:', error);
+    alert('Error reviewing submission: ' + error.message);
+  }
+}
+
+// Admin Team Selection Functions
+async function loadAdminTeamSelectors() {
+  if (currentUserData.role !== 'admin') return;
+  
+  // Show team selectors for admins
+  document.getElementById('adminTeamSelector').classList.remove('hidden');
+  document.getElementById('adminChatTeamSelector').classList.remove('hidden');
+  document.getElementById('teamQuestsTitle').textContent = 'Team Quests (Admin View)';
+  
+  // Load all teams
+  const teamsSnapshot = await db.collection('Team').get();
+  
+  // Populate both selectors
+  const teamSelect = document.getElementById('adminTeamSelect');
+  const chatTeamSelect = document.getElementById('adminChatTeamSelect');
+  
+  teamSelect.innerHTML = '<option value="">-- Select a team --</option>';
+  chatTeamSelect.innerHTML = '<option value="">-- Select a team --</option>';
+  
+  teamsSnapshot.forEach(doc => {
+    const team = doc.data();
+    
+    const option1 = document.createElement('option');
+    option1.value = doc.id;
+    option1.textContent = team.name;
+    teamSelect.appendChild(option1);
+    
+    const option2 = document.createElement('option');
+    option2.value = doc.id;
+    option2.textContent = team.name;
+    chatTeamSelect.appendChild(option2);
+  });
+}
+
+function onAdminTeamChange() {
+  const selectedTeamId = document.getElementById('adminTeamSelect').value;
+  
+  if (!selectedTeamId) {
+    document.getElementById('teamQuestsList').innerHTML = '<div class="empty-state"><div class="empty-state-icon">👥</div><div class="empty-state-text">Select a team to view their quests</div></div>';
+    return;
+  }
+  
+  // Set the admin selected team
+  db.collection('Team').doc(selectedTeamId).get().then(doc => {
+    if (doc.exists) {
+      adminSelectedTeam = { id: doc.id, ...doc.data() };
+      loadTeamQuestsForAdmin();
+    }
+  });
+}
+
+function onAdminChatTeamChange() {
+  const selectedTeamId = document.getElementById('adminChatTeamSelect').value;
+  
+  if (!selectedTeamId) {
+    document.getElementById('chatMessages').innerHTML = '<div class="empty-state"><div class="empty-state-icon">👥</div><div class="empty-state-text">Select a team to view their chat</div></div>';
+    // Hide chat input
+    document.querySelector('.chat-input-container').style.display = 'none';
+    return;
+  }
+  
+  // Show chat input for admin
+  document.querySelector('.chat-input-container').style.display = 'flex';
+  
+  // Set the admin selected team
+  db.collection('Team').doc(selectedTeamId).get().then(doc => {
+    if (doc.exists) {
+      adminSelectedTeam = { id: doc.id, ...doc.data() };
+      loadMessagesForAdmin();
+    }
+  });
+}
+
+// Modal functions
+// Modal functions
+async function openCreateQuestModal() {
+  document.getElementById('questModal').classList.add('active');
+  
+  // Load teams for team select
+  const teamsSnapshot = await db.collection('Team').get();
+  const teamSelect = document.getElementById('questTeamSelect');
+  teamSelect.innerHTML = '<option value="">Select a team...</option>';
+  teamsSnapshot.forEach(doc => {
+    const team = doc.data();
+    const option = document.createElement('option');
+    option.value = doc.id;
+    option.textContent = team.name;
+    teamSelect.appendChild(option);
+  });
+  
+  // Load published quests for chaining
+  const questsSnapshot = await db.collection('Quest')
+    .where('status', '==', 'published')
+    .get();
+  const dependsSelect = document.getElementById('dependsOnQuestSelect');
+  dependsSelect.innerHTML = '<option value="">Select prerequisite quest...</option>';
+  questsSnapshot.forEach(doc => {
+    const quest = doc.data();
+    const option = document.createElement('option');
+    option.value = doc.id;
+    const questType = quest.isGeneral ? 'General' : 'Team';
+    option.textContent = `${quest.title} (${questType})`;
+    dependsSelect.appendChild(option);
+  });
+}
+
+function openCreateAnnouncementModal() {
+  document.getElementById('announcementModal').classList.add('active');
+}
+
+function openCreateTeamModal() {
+  document.getElementById('teamModal').classList.add('active');
+}
+
+function openUserCreateTeamModal() {
+  document.getElementById('userTeamModal').classList.add('active');
+}
+
+async function openJoinTeamModal() {
+  document.getElementById('joinTeamModal').classList.add('active');
+  await loadAvailableTeams();
+}
+
+function closeModal(modalId) {
+  document.getElementById(modalId).classList.remove('active');
+}
+
+function toggleTeamSelect() {
+  const isGeneral = document.getElementById('questIsGeneral').value === 'true';
+  const teamSelectGroup = document.getElementById('teamSelectGroup');
+  
+  if (isGeneral) {
+    teamSelectGroup.classList.add('hidden');
+  } else {
+    teamSelectGroup.classList.remove('hidden');
+  }
+}
+
+function toggleChaining() {
+  const enabled = document.getElementById('enableChaining').checked;
+  const chainSelectGroup = document.getElementById('chainSelectGroup');
+  
+  if (enabled) {
+    chainSelectGroup.classList.remove('hidden');
+  } else {
+    chainSelectGroup.classList.add('hidden');
+  }
+}
+
+function updateQuestTypeFields() {
+  const questType = document.getElementById('questTypeSelect').value;
+  const answerGroup = document.getElementById('answerFieldGroup');
+  const autoApproveCheckbox = document.getElementById('autoApproveCheckbox');
+  
+  if (questType === 'word') {
+    answerGroup.classList.remove('hidden');
+    document.getElementById('questAnswer').required = false;
+  } else {
+    answerGroup.classList.add('hidden');
+    document.getElementById('questAnswer').required = false;
+  }
+  
+  updateAutoApproveNote();
+}
+
+function updateAutoApproveNote() {
+  const questType = document.getElementById('questTypeSelect').value;
+  const autoApprove = document.getElementById('autoApproveCheckbox').checked;
+  const note = document.getElementById('autoApproveNote');
+  
+  if (autoApprove) {
+    if (questType === 'word') {
+      note.textContent = '✅ Word answers will be automatically checked against the correct answer.';
+      note.style.color = 'var(--success)';
+      document.getElementById('questAnswer').required = true;
+    } else {
+      note.textContent = '✅ Media submissions will be marked as completed immediately without review.';
+      note.style.color = 'var(--success)';
+    }
+  } else {
+    note.textContent = 'ℹ️ Submissions will require manual admin review and approval.';
+    note.style.color = 'var(--text-secondary)';
+    document.getElementById('questAnswer').required = false;
+  }
+}
+
+async function createQuest(event) {
+  event.preventDefault();
+  
+  const form = event.target;
+  const formData = new FormData(form);
+  
+  try {
+    const status = formData.get('status'); // 'draft' or 'published'
+    const autoApprove = formData.get('autoApprove') === 'on';
+    const isGeneral = formData.get('isGeneral') === 'true';
+    const points = parseInt(formData.get('points')) || 10;
+    
+    console.log('Creating quest with status:', status);
+    console.log('Is general:', isGeneral);
+    console.log('Auto-approve:', autoApprove);
+    
+    const questData = {
+      title: formData.get('title'),
+      description: formData.get('description'),
+      type: formData.get('type'),
+      status: status, // draft or published
+      isGeneral: isGeneral,
+      autoApprove: autoApprove,
+      points: points,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      createdBy: db.doc('User/' + currentUser.uid),
+      hint: formData.get('hint') || null,
+      answer: formData.get('answer') || null,
+      dependsOnQuest: null
+    };
+    
+    // Handle team assignment
+    if (!isGeneral) {
+      const teamId = formData.get('teamId');
+      if (status === 'published' && !teamId) {
+        alert('Please select a team for team-specific quest.');
+        return;
+      }
+      questData.team = teamId ? db.doc('Team/' + teamId) : null;
+    } else {
+      questData.team = null;
+    }
+    
+    // Handle quest chaining
+    const dependsOn = formData.get('dependsOnQuest');
+    if (dependsOn && dependsOn !== '') {
+      questData.dependsOnQuest = db.doc('Quest/' + dependsOn);
+    }
+    
+    // Validation
+    if (questData.type === 'word' && autoApprove && !questData.answer) {
+      alert('Word quests with auto-approval require an answer to check against.');
+      return;
+    }
+    
+    console.log('Quest data to save:', questData);
+    const docRef = await db.collection('Quest').add(questData);
+    console.log('Quest created successfully with ID:', docRef.id);
+    
+    const statusText = status === 'draft' ? 'saved to Quest Bank' : 'published';
+    alert(`Quest ${statusText} successfully!`);
+    form.reset();
+    closeModal('questModal');
+    
+    // Real-time listeners will auto-update the UI - no manual reload needed
+    
+  } catch (error) {
+    console.error('Error creating quest:', error);
+    console.error('Error details:', error.code, error.message);
+    alert('Error creating quest: ' + error.message);
+  }
+}
+
+async function createAnnouncement(event) {
+  event.preventDefault();
+  
+  const form = event.target;
+  const formData = new FormData(form);
+  
+  try {
+    await db.collection('Announcement').add({
+      title: formData.get('title'),
+      content: formData.get('content'),
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      admin: db.doc('User/' + currentUser.uid)
+    });
+    
+    alert('Announcement published successfully!');
+    form.reset();
+    closeModal('announcementModal');
+    
+  } catch (error) {
+    console.error('Error creating announcement:', error);
+    alert('Error creating announcement: ' + error.message);
+  }
+}
+
+async function createTeam(event) {
+  event.preventDefault();
+  
+  const form = event.target;
+  const formData = new FormData(form);
+  
+  try {
+    await db.collection('Team').add({
+      name: formData.get('name'),
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      hintCount: parseInt(formData.get('hintCount')),
+      score: 0
+    });
+    
+    alert('Team created successfully!');
+    form.reset();
+    closeModal('teamModal');
+    loadAdminData();
+    
+  } catch (error) {
+    console.error('Error creating team:', error);
+    alert('Error creating team: ' + error.message);
+  }
+}
+
+function viewTeamDetails(teamId) {
+  // This could open a modal with detailed team information
+  alert('View team details feature - to be implemented');
+}
+
+// User team management functions
+async function userCreateTeam(event) {
+  event.preventDefault();
+  
+  console.log('userCreateTeam called');
+  
+  const form = event.target;
+  const formData = new FormData(form);
+  const teamName = formData.get('name');
+  
+  console.log('Team name:', teamName);
+  console.log('Current user:', currentUser.uid);
+  
+  try {
+    // Create the team
+    console.log('Creating team in Firestore...');
+    const teamRef = await db.collection('Team').add({
+      name: teamName,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      hintCount: 3,
+      score: 0
+    });
+    
+    console.log('Team created with ID:', teamRef.id);
+    
+    // Add user to the team
+    console.log('Adding user to team...');
+    await db.collection('User').doc(currentUser.uid).update({
+      team: teamRef
+    });
+    
+    console.log('User added to team successfully');
+    
+    alert('Team created and joined successfully! Refreshing...');
+    form.reset();
+    closeModal('userTeamModal');
+    
+    // Reload the page to update the UI
+    window.location.reload();
+    
+  } catch (error) {
+    console.error('Error creating team:', error);
+    console.error('Error code:', error.code);
+    console.error('Error message:', error.message);
+    alert('Error creating team: ' + error.message);
+  }
+}
+
+async function loadAvailableTeams() {
+  try {
+    const teamsSnapshot = await db.collection('Team').get();
+    const container = document.getElementById('availableTeamsList');
+    
+    if (teamsSnapshot.empty) {
+      container.innerHTML = '<div class="empty-state"><div class="empty-state-icon">👥</div><div class="empty-state-text">No teams available yet. Create one!</div></div>';
+      return;
+    }
+    
+    container.innerHTML = '';
+    
+    for (const doc of teamsSnapshot.docs) {
+      const team = { id: doc.id, ...doc.data() };
+      
+      // Get team member count
+      const membersSnapshot = await db.collection('User')
+        .where('team', '==', doc.ref)
+        .get();
+      
+      const teamCard = document.createElement('div');
+      teamCard.className = 'card team-card';
+      teamCard.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <h3>${escapeHtml(team.name)}</h3>
+            <p class="text-muted">👥 ${membersSnapshot.size} members | 🏆 ${team.score || 0} points</p>
+          </div>
+          <button onclick="joinTeam('${doc.id}')" class="btn btn-primary">Join Team</button>
+        </div>
+      `;
+      container.appendChild(teamCard);
+    }
+    
+  } catch (error) {
+    console.error('Error loading available teams:', error);
+    alert('Error loading teams: ' + error.message);
+  }
+}
+
+async function joinTeam(teamId) {
+  try {
+    const teamRef = db.collection('Team').doc(teamId);
+    
+    // Update user's team
+    await db.collection('User').doc(currentUser.uid).update({
+      team: teamRef
+    });
+    
+    alert('Successfully joined the team! Refreshing...');
+    closeModal('joinTeamModal');
+    
+    // Reload the page to update the UI
+    window.location.reload();
+    
+  } catch (error) {
+    console.error('Error joining team:', error);
+    alert('Error joining team: ' + error.message);
+  }
+}
+
+// Utility function
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+

@@ -1,0 +1,99 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function isAdmin() {
+      return isSignedIn() && 
+             exists(/databases/$(database)/documents/User/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/User/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    function getUserTeam() {
+      return isSignedIn() && 
+             exists(/databases/$(database)/documents/User/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/User/$(request.auth.uid)).data.team;
+    }
+    
+    function isInTeam(teamRef) {
+      return isSignedIn() && 
+             exists(/databases/$(database)/documents/User/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/User/$(request.auth.uid)).data.team == teamRef;
+    }
+    
+    match /Team/{teamId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isAdmin() || isInTeam(resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /User/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      allow update: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+      allow delete: if isAdmin();
+    }
+    
+    match /Quest/{questId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+    
+    match /TeamQuestProgress/{progressId} {
+      allow read: if isSignedIn() && (
+        isAdmin() || 
+        isInTeam(resource.data.team)
+      );
+      allow create: if isSignedIn() && isInTeam(request.resource.data.team);
+      allow update: if isAdmin() || (
+        isSignedIn() && 
+        isInTeam(resource.data.team) &&
+        resource.data.status != 'completed'
+      );
+      allow delete: if isAdmin();
+    }
+    
+    match /UserQuestProgress/{progressId} {
+      allow read: if isSignedIn() && (
+        isAdmin() || 
+        request.auth.uid == resource.data.userId
+      );
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.userId;
+      allow update: if isAdmin() || (
+        isSignedIn() && 
+        request.auth.uid == resource.data.userId &&
+        resource.data.status != 'completed'
+      );
+      allow delete: if isAdmin();
+    }
+    
+    match /Message/{messageId} {
+      allow read: if isSignedIn() && (
+        isAdmin() || 
+        isInTeam(resource.data.team)
+      );
+      allow create: if isSignedIn() && (
+        isAdmin() || 
+        isInTeam(request.resource.data.team)
+      );
+      allow update: if isSignedIn() && (
+        isAdmin() || 
+        isInTeam(resource.data.team)
+      );
+      allow delete: if isAdmin();
+    }
+    
+    match /Announcement/{announcementId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+  }
+}

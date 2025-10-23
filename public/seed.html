@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Urban Quest - Data Seeder</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f8fafc;
+        }
+        .card {
+            background: white;
+            border-radius: 8px;
+            padding: 24px;
+            margin-bottom: 20px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2563eb;
+        }
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 10px 10px 0;
+        }
+        button:hover {
+            background: #1e40af;
+        }
+        button:disabled {
+            background: #94a3b8;
+            cursor: not-allowed;
+        }
+        .success {
+            color: #10b981;
+            font-weight: bold;
+        }
+        .error {
+            color: #ef4444;
+            font-weight: bold;
+        }
+        .log {
+            background: #f1f5f9;
+            padding: 12px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 14px;
+            max-height: 300px;
+            overflow-y: auto;
+            margin-top: 10px;
+        }
+        .warning {
+            background: #fef3c7;
+            border-left: 4px solid #f59e0b;
+            padding: 12px;
+            margin-bottom: 20px;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Urban Quest - Data Seeder</h1>
+    
+    <div class="warning">
+        <strong>Warning:</strong> This tool will create sample data in your Firebase project. 
+        Only use this for testing or initial setup. Make sure you're connected to the correct Firebase project.
+    </div>
+
+    <div class="card">
+        <h2>Step 1: Create Sample Teams</h2>
+        <p>Creates 3 sample teams: Explorers, Adventurers, and Discoverers</p>
+        <button id="createTeamsBtn" onclick="createSampleTeams()">Create Teams</button>
+        <div id="teamsLog" class="log" style="display: none;"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 2: Create Sample General Quests</h2>
+        <p>Creates 5 general quests about Bucharest landmarks</p>
+        <button id="createQuestsBtn" onclick="createSampleQuests()">Create General Quests</button>
+        <div id="questsLog" class="log" style="display: none;"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 3: Create Sample Announcement</h2>
+        <p>Creates a welcome announcement (requires admin user)</p>
+        <button id="createAnnouncementBtn" onclick="createSampleAnnouncement()">Create Announcement</button>
+        <div id="announcementLog" class="log" style="display: none;"></div>
+    </div>
+
+    <div class="card">
+        <h2>Status</h2>
+        <div id="status">Ready to seed data. Make sure you're logged in as an admin.</div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script defer src="/__/firebase/12.3.0/firebase-app-compat.js"></script>
+    <script defer src="/__/firebase/12.3.0/firebase-auth-compat.js"></script>
+    <script defer src="/__/firebase/12.3.0/firebase-firestore-compat.js"></script>
+    <script defer src="/__/firebase/init.js?useEmulator=true"></script>
+
+    <script>
+        let db;
+        let currentUser = null;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            setTimeout(() => {
+                db = firebase.firestore();
+                
+                firebase.auth().onAuthStateChanged(user => {
+                    if (user) {
+                        currentUser = user;
+                        document.getElementById('status').innerHTML = 
+                            `<span class="success">✓ Logged in as ${user.displayName}</span>`;
+                    } else {
+                        document.getElementById('status').innerHTML = 
+                            `<span class="error">✗ Not logged in. Please sign in to the main app first.</span>`;
+                        disableButtons();
+                    }
+                });
+            }, 1000);
+        });
+
+        function disableButtons() {
+            document.getElementById('createTeamsBtn').disabled = true;
+            document.getElementById('createQuestsBtn').disabled = true;
+            document.getElementById('createAnnouncementBtn').disabled = true;
+        }
+
+        function log(elementId, message, isError = false) {
+            const logEl = document.getElementById(elementId);
+            logEl.style.display = 'block';
+            const timestamp = new Date().toLocaleTimeString();
+            const className = isError ? 'error' : 'success';
+            logEl.innerHTML += `<div class="${className}">[${timestamp}] ${message}</div>`;
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        async function createSampleTeams() {
+            const btn = document.getElementById('createTeamsBtn');
+            btn.disabled = true;
+            const logId = 'teamsLog';
+            document.getElementById(logId).innerHTML = '';
+
+            const teams = [
+                { name: 'Explorers', hintCount: 5, score: 0 },
+                { name: 'Adventurers', hintCount: 5, score: 0 },
+                { name: 'Discoverers', hintCount: 5, score: 0 }
+            ];
+
+            try {
+                log(logId, 'Creating teams...');
+                
+                for (const team of teams) {
+                    const docRef = await db.collection('Team').add({
+                        ...team,
+                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    log(logId, `✓ Created team: ${team.name} (ID: ${docRef.id})`);
+                }
+
+                log(logId, '✓ All teams created successfully!');
+            } catch (error) {
+                log(logId, `✗ Error: ${error.message}`, true);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function createSampleQuests() {
+            const btn = document.getElementById('createQuestsBtn');
+            btn.disabled = true;
+            const logId = 'questsLog';
+            document.getElementById(logId).innerHTML = '';
+
+            const quests = [
+                {
+                    title: 'Welcome to Bucharest!',
+                    description: 'Take a team selfie at your starting location and upload it here.',
+                    type: 'media',
+                    isGeneral: true,
+                    hint: 'Make sure everyone is smiling!',
+                    answer: null
+                },
+                {
+                    title: 'Palace of Parliament',
+                    description: 'The Palace of Parliament is one of the largest buildings in the world. In what year was it completed?',
+                    type: 'word',
+                    isGeneral: true,
+                    hint: 'It was finished in the late 1990s',
+                    answer: '1997'
+                },
+                {
+                    title: 'Old Court Church',
+                    description: 'Find the oldest church in Bucharest. What is the Romanian name for this church?',
+                    type: 'word',
+                    isGeneral: true,
+                    hint: 'It translates to "Old Court" in English',
+                    answer: 'Curtea Veche'
+                },
+                {
+                    title: 'Romanian Athenaeum',
+                    description: 'Visit the beautiful Romanian Athenaeum concert hall. Take a photo of its iconic dome.',
+                    type: 'media',
+                    isGeneral: true,
+                    hint: 'The building has a distinctive circular design',
+                    answer: null
+                },
+                {
+                    title: 'Revolution Square',
+                    description: 'In Revolution Square, you will find an important memorial. What year is commemorated on the monument?',
+                    type: 'word',
+                    isGeneral: true,
+                    hint: 'It marks the year of the Romanian Revolution',
+                    answer: '1989'
+                }
+            ];
+
+            try {
+                log(logId, 'Creating quests...');
+                
+                for (const quest of quests) {
+                    const docRef = await db.collection('Quest').add({
+                        ...quest,
+                        team: null,
+                        dependsOnQuest: null,
+                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    log(logId, `✓ Created quest: ${quest.title} (ID: ${docRef.id})`);
+                }
+
+                log(logId, '✓ All quests created successfully!');
+            } catch (error) {
+                log(logId, `✗ Error: ${error.message}`, true);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function createSampleAnnouncement() {
+            const btn = document.getElementById('createAnnouncementBtn');
+            btn.disabled = true;
+            const logId = 'announcementLog';
+            document.getElementById(logId).innerHTML = '';
+
+            if (!currentUser) {
+                log(logId, '✗ You must be logged in to create announcements', true);
+                btn.disabled = false;
+                return;
+            }
+
+            try {
+                log(logId, 'Creating announcement...');
+                
+                const announcement = {
+                    title: 'Welcome to Urban Quest Bucharest!',
+                    content: 'Welcome to the Urban Quest treasure hunt! Your adventure through Bucharest begins now. Work together with your team, complete quests, and explore the beautiful city. Check your Team Quests tab for specific challenges. Remember: you have limited hints, so use them wisely. Good luck and have fun!',
+                    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+                    admin: db.doc(`User/${currentUser.uid}`)
+                };
+
+                const docRef = await db.collection('Announcement').add(announcement);
+                log(logId, `✓ Created announcement (ID: ${docRef.id})`);
+                log(logId, '✓ Announcement created successfully!');
+            } catch (error) {
+                log(logId, `✗ Error: ${error.message}`, true);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>

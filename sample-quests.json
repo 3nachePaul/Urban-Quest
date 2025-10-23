@@ -1,0 +1,220 @@
+{
+  "quests": [
+    {
+      "title": "Welcome to Bucharest!",
+      "description": "Take a creative team photo at your starting location. Make it fun and memorable!",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "Get everyone in the frame and show your team spirit!",
+      "answer": null,
+      "category": "welcome"
+    },
+    {
+      "title": "Palace of Parliament",
+      "description": "Visit the Palace of Parliament, one of the largest buildings in the world. In what year was its construction completed?",
+      "type": "word",
+      "isGeneral": true,
+      "hint": "The building was finished in the late 1990s, after the fall of communism",
+      "answer": "1997",
+      "category": "landmarks"
+    },
+    {
+      "title": "Old Court Church",
+      "description": "Find the oldest religious building in Bucharest's historic center. What is its Romanian name?",
+      "type": "word",
+      "isGeneral": true,
+      "hint": "The name translates to 'Old Court' in English. It's located in the Old Town.",
+      "answer": "Curtea Veche",
+      "category": "history"
+    },
+    {
+      "title": "Romanian Athenaeum",
+      "description": "Visit the stunning Romanian Athenaeum concert hall. Take a photo that captures its beautiful circular architecture.",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "The building is famous for its dome and neoclassical columns",
+      "answer": null,
+      "category": "architecture"
+    },
+    {
+      "title": "Revolution Square Memorial",
+      "description": "In Revolution Square (Piața Revoluției), find the memorial monument. What year is prominently displayed on it?",
+      "type": "word",
+      "isGeneral": true,
+      "hint": "This year marks the Romanian Revolution that ended communist rule",
+      "answer": "1989",
+      "category": "history"
+    },
+    {
+      "title": "Lipscani Street",
+      "description": "Walk down Lipscani Street, the heart of Old Town. Take a photo of the most interesting shop or restaurant you find.",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "This historic street is full of character - find something unique!",
+      "answer": null,
+      "category": "culture"
+    },
+    {
+      "title": "Arch of Triumph",
+      "description": "Find Bucharest's Arch of Triumph. How many arches does it have in total?",
+      "type": "word",
+      "isGeneral": true,
+      "hint": "Count carefully - it's more than one!",
+      "answer": "3",
+      "category": "landmarks"
+    },
+    {
+      "title": "Cișmigiu Gardens",
+      "description": "Visit Cișmigiu Gardens, Bucharest's oldest public garden. Take a peaceful photo by the lake.",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "The park is beautiful year-round and features a central lake",
+      "answer": null,
+      "category": "nature"
+    },
+    {
+      "title": "National Museum",
+      "description": "The National Museum of Romanian History is housed in a historic building. What architectural style is the building?",
+      "type": "word",
+      "isGeneral": true,
+      "hint": "It's a revival style popular in the 19th century, starts with 'Neo-'",
+      "answer": "Neoclassical",
+      "category": "culture"
+    },
+    {
+      "title": "Bucharest University",
+      "description": "Find the main building of University of Bucharest. Take a photo with the entrance.",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "It's located near University Square",
+      "answer": null,
+      "category": "education"
+    },
+    {
+      "title": "Street Art Discovery",
+      "description": "Find an interesting piece of street art or graffiti in Bucharest. Share a photo and explain what you think it represents.",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "Old Town and surrounding areas have lots of artistic expression",
+      "answer": null,
+      "category": "art"
+    },
+    {
+      "title": "Local Cuisine",
+      "description": "Find a traditional Romanian restaurant. What is the Romanian word for the traditional dish 'meatballs'?",
+      "type": "word",
+      "isGeneral": true,
+      "hint": "It sounds like 'cheeky-tell-eh'",
+      "answer": "chiftele",
+      "category": "food"
+    },
+    {
+      "title": "Calea Victoriei",
+      "description": "Walk along Calea Victoriei, one of Bucharest's oldest streets. Take a photo of the most impressive building you see.",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "This avenue is lined with beautiful historic buildings",
+      "answer": null,
+      "category": "architecture"
+    },
+    {
+      "title": "Village Museum",
+      "description": "The Village Museum (Muzeul Satului) is an open-air ethnographic museum. In which park is it located?",
+      "type": "word",
+      "isGeneral": true,
+      "hint": "It's one of Bucharest's largest parks, named after a lake",
+      "answer": "Herastrau",
+      "category": "culture"
+    },
+    {
+      "title": "Friendly Local",
+      "description": "Interact with a local Bucharest resident. Ask them to share their favorite thing about the city and take a photo together (with permission).",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "Romanians are generally friendly and happy to help tourists!",
+      "answer": null,
+      "category": "social"
+    },
+    {
+      "title": "Public Transportation",
+      "description": "Use Bucharest's public transportation system. What is the name of the payment system/card used for metro and buses?",
+      "type": "word",
+      "isGeneral": true,
+      "hint": "It's a card-based system, sounds like 'Activa'",
+      "answer": "Activ",
+      "category": "practical"
+    },
+    {
+      "title": "Romanian Language",
+      "description": "Learn to say 'Thank you' in Romanian. Type the correct Romanian word.",
+      "type": "word",
+      "isGeneral": true,
+      "hint": "It sounds like 'mool-tsoo-mesk'",
+      "answer": "multumesc",
+      "category": "language"
+    },
+    {
+      "title": "Historic Hotel",
+      "description": "Find the famous Grand Hotel Bucharest. Take a photo of its elegant facade.",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "Look for a beautiful historic building with grand architecture",
+      "answer": null,
+      "category": "landmarks"
+    },
+    {
+      "title": "Team Challenge",
+      "description": "Create a human pyramid or spell out your team name with your bodies. Photo required!",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "Be creative and have fun - teamwork required!",
+      "answer": null,
+      "category": "team"
+    },
+    {
+      "title": "Hidden Gem",
+      "description": "Find a place in Bucharest that's not mentioned in any of the other quests. Share a photo and explain why it's special.",
+      "type": "media",
+      "isGeneral": true,
+      "hint": "Explore beyond the tourist spots - discover something unique!",
+      "answer": null,
+      "category": "exploration"
+    }
+  ],
+  "notes": {
+    "usage": "This JSON file contains sample quests for the Urban Quest treasure hunt in Bucharest.",
+    "categories": [
+      "welcome - Introduction quests",
+      "landmarks - Famous monuments and buildings",
+      "history - Historical facts and sites",
+      "architecture - Buildings and structures",
+      "culture - Museums, traditions, local life",
+      "nature - Parks and outdoor spaces",
+      "food - Cuisine and restaurants",
+      "art - Street art and artistic expression",
+      "education - Universities and learning",
+      "social - Interaction with locals",
+      "practical - Transportation and daily life",
+      "language - Romanian language learning",
+      "team - Team-building activities",
+      "exploration - Discovery and adventure"
+    ],
+    "difficulty_levels": {
+      "easy": ["Welcome to Bucharest!", "Romanian Language", "Friendly Local"],
+      "medium": ["Palace of Parliament", "Old Court Church", "Revolution Square Memorial"],
+      "hard": ["Village Museum", "National Museum", "Public Transportation"]
+    },
+    "quest_chains_example": [
+      "You can create quest chains by using the 'dependsOnQuest' field",
+      "For example: Complete 'Palace of Parliament' before unlocking a related quest about Romanian architecture",
+      "This encourages teams to explore systematically"
+    ],
+    "customization_tips": [
+      "Adjust hints based on your participants' familiarity with Bucharest",
+      "Add time-based quests for advanced gameplay",
+      "Create team-specific quests to spread teams across the city",
+      "Mix easy and difficult quests to maintain engagement",
+      "Consider adding bonus quests for extra points"
+    ]
+  }
+}

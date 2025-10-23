@@ -1,0 +1,22 @@
+{
+  "name": "urban-quest-bucharest",
+  "version": "1.0.0",
+  "description": "A modern treasure hunt application for teams in Bucharest",
+  "scripts": {
+    "deploy": "./deploy.sh",
+    "serve": "firebase emulators:start",
+    "deploy:hosting": "firebase deploy --only hosting",
+    "deploy:functions": "firebase deploy --only functions",
+    "deploy:rules": "firebase deploy --only firestore:rules,storage:rules",
+    "logs": "firebase functions:log",
+    "open": "firebase open"
+  },
+  "keywords": [
+    "firebase",
+    "treasure-hunt",
+    "team-collaboration",
+    "bucharest"
+  ],
+  "author": "",
+  "license": "MIT"
+}

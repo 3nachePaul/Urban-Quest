@@ -1,0 +1,47 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "Quest",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "isGeneral", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Quest",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "team", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "Quest",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "TeamQuestProgress",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "team", "order": "ASCENDING"},
+        {"fieldPath": "quest", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "UserQuestProgress",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "userId", "order": "ASCENDING"},
+        {"fieldPath": "quest", "order": "ASCENDING"}
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

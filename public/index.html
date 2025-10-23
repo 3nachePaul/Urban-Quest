@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Urban Quest Bucharest</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="/__/firebase/12.3.0/firebase-app-compat.js"></script>
+  <script defer src="/__/firebase/12.3.0/firebase-auth-compat.js"></script>
+  <script defer src="/__/firebase/12.3.0/firebase-firestore-compat.js"></script>
+  <script defer src="/__/firebase/12.3.0/firebase-storage-compat.js"></script>
+  <script defer src="/__/firebase/12.3.0/firebase-functions-compat.js"></script>
+  <script defer src="/__/firebase/init.js?useEmulator=true"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div id="loginScreen" class="login-container">
+    <div class="login-card">
+      <h1>Urban Quest Bucharest</h1>
+      <p>Explore the city through interactive challenges</p>
+      <button onclick="googleLogin()" class="btn btn-primary">
+        Sign in with Google
+      </button>
+    </div>
+  </div>
+
+  <div id="appContainer" class="app-container">
+    <header class="header">
+      <div class="header-left">
+        <div class="header-title">Urban Quest</div>
+        <div id="teamInfoContainer" class="team-info hidden">
+          <span class="team-badge" id="teamName"></span>
+          <span class="score" id="teamScore"></span>
+          <span class="score" id="teamHints"></span>
+        </div>
+      </div>
+      <div class="header-right">
+        <div class="user-info">
+          <img id="userAvatar" class="user-avatar" src="" alt="User">
+          <span id="userName" class="user-name"></span>
+        </div>
+        <button onclick="logout()" class="btn btn-outline">Logout</button>
+      </div>
+    </header>
+
+    <nav class="nav-tabs">
+      <button class="nav-tab active" onclick="switchTab('general')">General Wall</button>
+      <button id="teamQuestsTabBtn" class="nav-tab hidden" onclick="switchTab('team')">Team Quests</button>
+      <button id="chatTabBtn" class="nav-tab hidden" onclick="switchTab('chat')">Team Chat</button>
+    </nav>
+
+    <main class="main-content">
+      <div id="generalTab" class="tab-content active">
+        <div id="teamManagementSection" class="team-management hidden">
+          <h3>Join a Team</h3>
+          <p>You need to be part of a team to participate in team quests and challenges</p>
+          <div class="team-management-actions">
+            <button onclick="openUserCreateTeamModal()" class="btn btn-primary">Create New Team</button>
+            <button onclick="openJoinTeamModal()" class="btn btn-secondary">Join Existing Team</button>
+          </div>
+        </div>
+
+        <h2>Announcements</h2>
+        <div id="announcementsList"></div>
+
+        <h2>General Quests</h2>
+        <div id="generalQuestsList"></div>
+      </div>
+
+      <div id="teamTab" class="tab-content">
+        <h2>Team Quests</h2>
+        <div id="teamQuestsList"></div>
+      </div>
+
+      <div id="chatTab" class="tab-content">
+        <h2>Team Chat</h2>
+        <div class="chat-container">
+          <div id="chatMessages" class="chat-messages"></div>
+          <div class="chat-input-container">
+            <input type="text" id="chatInput" class="chat-input" placeholder="Type a message..." onkeypress="if(event.key==='Enter') sendMessage()">
+            <button onclick="sendMessage()" class="btn btn-primary">Send</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="adminTab" class="tab-content">
+        <div class="admin-section">
+          <h2 class="admin-section-title">Admin Dashboard</h2>
+          
+          <div class="admin-subtabs">
+            <button class="admin-subtab active" onclick="switchAdminTab('overview')">Overview</button>
+            <button class="admin-subtab" onclick="switchAdminTab('questBank')">Quest Bank</button>
+            <button class="admin-subtab" onclick="switchAdminTab('published')">Published Quests</button>
+            <button class="admin-subtab" onclick="switchAdminTab('teams')">Teams</button>
+            <button class="admin-subtab" onclick="switchAdminTab('submissions')">Submissions</button>
+          </div>
+
+          <div id="adminOverviewTab" class="admin-subtab-content active">
+            <div class="admin-grid">
+              <div class="stat-card">
+                <div class="stat-label">Total Teams</div>
+                <div class="stat-value" id="totalTeams">0</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Active Quests</div>
+                <div class="stat-value" id="totalQuests">0</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Pending Submissions</div>
+                <div class="stat-value" id="pendingSubmissions">0</div>
+              </div>
+            </div>
+
+            <div style="margin-top: 32px">
+              <div class="section-header">
+                <h3>Quick Actions</h3>
+              </div>
+              <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                <button onclick="openModal('questModal')" class="btn btn-primary">Create Quest</button>
+                <button onclick="openModal('announcementModal')" class="btn btn-secondary">New Announcement</button>
+                <button onclick="openModal('teamModal')" class="btn btn-secondary">Create Team</button>
+              </div>
+            </div>
+
+            <div style="margin-top: 32px">
+              <h3>Teams</h3>
+              <div id="adminTeamsList" class="team-list"></div>
+            </div>
+          </div>
+
+          <div id="adminQuestBankTab" class="admin-subtab-content">
+            <div class="section-header">
+              <h3>Quest Bank (Drafts)</h3>
+              <button onclick="openModal('questModal')" class="btn btn-primary">Create Quest</button>
+            </div>
+            <div id="questBankList"></div>
+          </div>
+
+          <div id="adminPublishedTab" class="admin-subtab-content">
+            <div class="section-header">
+              <h3>Published Quests</h3>
+            </div>
+            
+            <h4 style="margin-top: 24px; margin-bottom: 12px;">General Quests</h4>
+            <div id="publishedGeneralList"></div>
+            
+            <h4 style="margin-top: 24px; margin-bottom: 12px;">Team-Specific Quests</h4>
+            <div id="publishedTeamList"></div>
+          </div>
+
+          <div id="adminTeamsTab" class="admin-subtab-content">
+            <div class="section-header">
+              <h3>Manage Teams</h3>
+              <button onclick="openModal('teamModal')" class="btn btn-primary">Create Team</button>
+            </div>
+            <div id="allTeamsList" class="team-list"></div>
+          </div>
+
+          <div id="adminSubmissionsTab" class="admin-subtab-content">
+            <h3>Pending Submissions</h3>
+            <div id="pendingSubmissionsList"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="questModal" class="modal">
+    <div class="modal-content modal-large">
+      <div class="modal-header">
+        <h3 class="modal-title">Create Quest</h3>
+        <button class="modal-close" onclick="closeModal('questModal')">&times;</button>
+      </div>
+      <form onsubmit="createQuest(event)">
+        <div class="form-group">
+          <label class="form-label">Quest Title</label>
+          <input type="text" name="title" class="form-input" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Description</label>
+          <textarea name="description" class="form-textarea" required></textarea>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Quest Type</label>
+            <select name="type" class="form-select" onchange="updateQuestTypeFields(this.value)">
+              <option value="word">Word Answer</option>
+              <option value="media">Photo/Video Upload</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Points Value</label>
+            <input type="number" name="points" class="form-input" value="10" min="1" required>
+          </div>
+        </div>
+
+        <div id="answerField" class="form-group">
+          <label class="form-label">Correct Answer</label>
+          <input type="text" name="answer" class="form-input">
+          <div class="form-note">For word quests. Leave empty if no auto-checking needed.</div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Hint (Optional)</label>
+          <input type="text" name="hint" class="form-input">
+        </div>
+
+        <div class="form-divider"></div>
+        <h4 class="form-section-title">Publishing Settings</h4>
+
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <select name="status" class="form-select">
+            <option value="draft">Save to Quest Bank (Draft)</option>
+            <option value="published">Publish Now</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Publish To</label>
+          <select name="isGeneral" class="form-select" onchange="toggleTeamSelect(this.value)">
+            <option value="true">General Quest (All Users)</option>
+            <option value="false">Team-Specific Quest</option>
+          </select>
+        </div>
+
+        <div id="teamSelectGroup" class="form-group hidden">
+          <label class="form-label">Select Team</label>
+          <select id="teamSelect" name="teamId" class="form-select"></select>
+        </div>
+
+        <div class="form-group">
+          <label class="checkbox-label">
+            <input type="checkbox" name="autoApprove" onchange="updateAutoApproveNote(this.checked)">
+            <span>Auto-approve submissions</span>
+          </label>
+          <div id="autoApproveNote" class="form-note"></div>
+        </div>
+
+        <div class="form-divider"></div>
+        <h4 class="form-section-title">Quest Chaining (Optional)</h4>
+
+        <div class="form-group">
+          <label class="checkbox-label">
+            <input type="checkbox" id="enableChaining" onchange="toggleChaining(this.checked)">
+            <span>This quest depends on completing another quest first</span>
+          </label>
+        </div>
+
+        <div id="dependsOnGroup" class="form-group hidden">
+          <label class="form-label">Required Quest</label>
+          <select id="dependsOnSelect" name="dependsOnQuestId" class="form-select"></select>
+        </div>
+
+        <div class="quest-actions">
+          <button type="submit" class="btn btn-primary">Create Quest</button>
+          <button type="button" onclick="closeModal('questModal')" class="btn btn-outline">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="announcementModal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="modal-title">Create Announcement</h3>
+        <button class="modal-close" onclick="closeModal('announcementModal')">&times;</button>
+      </div>
+      <form onsubmit="createAnnouncement(event)">
+        <div class="form-group">
+          <label class="form-label">Title</label>
+          <input type="text" name="title" class="form-input" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Content</label>
+          <textarea name="content" class="form-textarea" required></textarea>
+        </div>
+
+        <div class="quest-actions">
+          <button type="submit" class="btn btn-primary">Publish Announcement</button>
+          <button type="button" onclick="closeModal('announcementModal')" class="btn btn-outline">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="teamModal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="modal-title">Create Team</h3>
+        <button class="modal-close" onclick="closeModal('teamModal')">&times;</button>
+      </div>
+      <form onsubmit="createTeam(event)">
+        <div class="form-group">
+          <label class="form-label">Team Name</label>
+          <input type="text" name="name" class="form-input" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Starting Hints</label>
+          <input type="number" name="hintCount" class="form-input" value="3" min="0" required>
+        </div>
+
+        <div class="quest-actions">
+          <button type="submit" class="btn btn-primary">Create Team</button>
+          <button type="button" onclick="closeModal('teamModal')" class="btn btn-outline">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="userTeamModal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="modal-title">Create Your Team</h3>
+        <button class="modal-close" onclick="closeModal('userTeamModal')">&times;</button>
+      </div>
+      <form onsubmit="userCreateTeam(event)">
+        <div class="form-group">
+          <label class="form-label">Team Name</label>
+          <input type="text" name="name" class="form-input" required>
+        </div>
+
+        <div class="quest-actions">
+          <button type="submit" class="btn btn-primary">Create Team</button>
+          <button type="button" onclick="closeModal('userTeamModal')" class="btn btn-outline">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="joinTeamModal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 class="modal-title">Join a Team</h3>
+        <button class="modal-close" onclick="closeModal('joinTeamModal')">&times;</button>
+      </div>
+      <div id="availableTeamsList"></div>
+    </div>
+  </div>
+</body>
+</html>

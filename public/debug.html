@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Urban Quest - Debug Info</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      max-width: 800px;
+      margin: 40px auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    .debug-card {
+      background: white;
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    h1 { color: #333; }
+    h2 { color: #666; margin-top: 0; }
+    pre {
+      background: #f8f8f8;
+      padding: 15px;
+      border-radius: 4px;
+      overflow-x: auto;
+      border-left: 4px solid #4CAF50;
+    }
+    .error { border-left-color: #f44336; }
+    .warning { border-left-color: #ff9800; }
+    button {
+      background: #4CAF50;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 4px;
+      cursor: pointer;
+      margin: 5px;
+    }
+    button:hover { background: #45a049; }
+    .status { 
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+    .status.good { background: #4CAF50; color: white; }
+    .status.bad { background: #f44336; color: white; }
+  </style>
+</head>
+<body>
+  <h1>Urban Quest Debug Console</h1>
+  
+  <div class="debug-card">
+    <h2>Authentication Status</h2>
+    <div id="authStatus">Checking...</div>
+  </div>
+
+  <div class="debug-card">
+    <h2>Current User Data</h2>
+    <pre id="userData">Loading...</pre>
+  </div>
+
+  <div class="debug-card">
+    <h2>Team Data</h2>
+    <pre id="teamData">Loading...</pre>
+  </div>
+
+  <div class="debug-card">
+    <h2>Firestore Connection</h2>
+    <pre id="firestoreStatus">Testing...</pre>
+  </div>
+
+  <div class="debug-card">
+    <h2>Security Rules Test</h2>
+    <button onclick="testTeamCreation()">Test Team Creation</button>
+    <button onclick="testUserUpdate()">Test User Update</button>
+    <pre id="testResults">Click buttons to test...</pre>
+  </div>
+
+  <div class="debug-card">
+    <h2>Actions</h2>
+    <button onclick="makeUserAdmin()">Make Me Admin</button>
+    <button onclick="location.href='/'">Back to App</button>
+    <pre id="actionResults"></pre>
+  </div>
+
+  <!-- Firebase SDKs -->
+  <script defer src="/__/firebase/12.3.0/firebase-app-compat.js"></script>
+  <script defer src="/__/firebase/12.3.0/firebase-auth-compat.js"></script>
+  <script defer src="/__/firebase/12.3.0/firebase-firestore-compat.js"></script>
+  <script defer src="/__/firebase/init.js?useEmulator=true"></script>
+
+  <script>
+    let db;
+    let currentUser = null;
+
+    document.addEventListener("DOMContentLoaded", event => {
+      const app = firebase.app();
+      db = firebase.firestore();
+
+      firebase.auth().getRedirectResult()
+        .then(result => {
+          if (result.user) {
+            console.log("User signed in via redirect:", result.user);
+          }
+        })
+        .catch(error => {
+          console.error("Redirect sign-in error:", error);
+        });
+
+      firebase.auth().onAuthStateChanged(async user => {
+        if (user) {
+          currentUser = user;
+          document.getElementById('authStatus').innerHTML = 
+            `<span class="status good">✓ Signed In</span><br>` +
+            `Email: ${user.email}<br>` +
+            `UID: ${user.uid}`;
+          
+          await loadUserData();
+        } else {
+          document.getElementById('authStatus').innerHTML = 
+            `<span class="status bad">✗ Not Signed In</span><br>` +
+            `<button onclick="signIn()">Sign In</button>`;
+        }
+      });
+
+      testFirestoreConnection();
+    });
+
+    function signIn() {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      firebase.auth().signInWithPopup(provider)
+        .catch(error => {
+          if (error.code === 'auth/popup-blocked' || 
+              error.code === 'auth/cancelled-popup-request') {
+            console.log("Popup blocked, using redirect...");
+            firebase.auth().signInWithRedirect(provider);
+          } else {
+            alert("Error: " + error.message);
+          }
+        });
+    }
+
+    async function loadUserData() {
+      try {
+        const userDoc = await db.collection('User').doc(currentUser.uid).get();
+        
+        if (userDoc.exists) {
+          const userData = userDoc.data();
+          document.getElementById('userData').textContent = JSON.stringify(userData, null, 2);
+          
+          if (userData.team) {
+            const teamDoc = await userData.team.get();
+            if (teamDoc.exists) {
+              document.getElementById('teamData').textContent = JSON.stringify({
+                id: teamDoc.id,
+                ...teamDoc.data()
+              }, null, 2);
+            } else {
+              document.getElementById('teamData').textContent = 'Team reference exists but team not found';
+            }
+          } else {
+            document.getElementById('teamData').textContent = 'User has no team';
+          }
+        } else {
+          document.getElementById('userData').textContent = 'User document does not exist in Firestore';
+        }
+      } catch (error) {
+        document.getElementById('userData').innerHTML = 
+          `<span style="color: red;">Error loading user data:</span>\n${error.message}`;
+      }
+    }
+
+    async function testFirestoreConnection() {
+      try {
+        const testDoc = await db.collection('_test').doc('connection').set({
+          test: true,
+          timestamp: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        await db.collection('_test').doc('connection').delete();
+        document.getElementById('firestoreStatus').innerHTML = 
+          `<span class="status good">✓ Connected</span>\nFirestore is accessible`;
+      } catch (error) {
+        document.getElementById('firestoreStatus').innerHTML = 
+          `<span class="status bad">✗ Connection Error</span>\n${error.message}`;
+      }
+    }
+
+    async function testTeamCreation() {
+      const results = document.getElementById('testResults');
+      results.textContent = 'Testing team creation...';
+      
+      if (!currentUser) {
+        results.textContent = 'Error: Not signed in';
+        return;
+      }
+
+      try {
+        const teamRef = await db.collection('Team').add({
+          name: 'Test Team ' + Date.now(),
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+          hintCount: 3,
+          score: 0
+        });
+        
+        results.innerHTML = 
+          `<span class="status good">✓ SUCCESS</span>\n` +
+          `Team created with ID: ${teamRef.id}\n` +
+          `Team creation is working correctly!`;
+        
+        // Clean up test team
+        await teamRef.delete();
+      } catch (error) {
+        results.innerHTML = 
+          `<span class="status bad">✗ FAILED</span>\n` +
+          `Error Code: ${error.code}\n` +
+          `Error Message: ${error.message}\n\n` +
+          `This means your Firestore rules are blocking team creation.`;
+      }
+    }
+
+    async function testUserUpdate() {
+      const results = document.getElementById('testResults');
+      results.textContent = 'Testing user update...';
+      
+      if (!currentUser) {
+        results.textContent = 'Error: Not signed in';
+        return;
+      }
+
+      try {
+        await db.collection('User').doc(currentUser.uid).update({
+          lastDebugTest: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        
+        results.innerHTML = 
+          `<span class="status good">✓ SUCCESS</span>\n` +
+          `User update is working correctly!`;
+      } catch (error) {
+        results.innerHTML = 
+          `<span class="status bad">✗ FAILED</span>\n` +
+          `Error Code: ${error.code}\n` +
+          `Error Message: ${error.message}`;
+      }
+    }
+
+    async function makeUserAdmin() {
+      const results = document.getElementById('actionResults');
+      results.textContent = 'Attempting to make user admin...';
+      
+      if (!currentUser) {
+        results.textContent = 'Error: Not signed in';
+        return;
+      }
+
+      try {
+        await db.collection('User').doc(currentUser.uid).update({
+          role: 'admin'
+        });
+        
+        results.innerHTML = 
+          `<span class="status good">✓ SUCCESS</span>\n` +
+          `You are now an admin! Reload the app to see admin tab.`;
+        
+        await loadUserData();
+      } catch (error) {
+        results.innerHTML = 
+          `<span class="status bad">✗ FAILED</span>\n` +
+          `Error: ${error.message}\n\n` +
+          `You need to update your role manually in Firebase Console.`;
+      }
+    }
+  </script>
+</body>
+</html>
